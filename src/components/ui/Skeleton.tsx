@@ -1,34 +1,40 @@
-export function PosterGridSkeleton({ count = 8 }: { count?: number }) {
+export function MediaCardSkeleton() {
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
-      {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className="space-y-2.5">
-          <div className="aspect-[2/3] w-full animate-pulse rounded-lg bg-[#14171E]" />
-          <div className="h-4 w-3/4 animate-pulse rounded bg-white/[0.07]" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.04]" />
+    <div className="w-[152px] sm:w-[178px] shrink-0 animate-pulse">
+      <div className="aspect-[2/3] w-full rounded-xl bg-[#222A24] border border-[rgba(232,238,228,0.08)]" />
+      <div className="mt-2.5 h-3.5 w-4/5 rounded bg-[#2B352D]" />
+      <div className="mt-1.5 h-3 w-3/5 rounded bg-[#222A24]" />
+    </div>
+  );
+}
+
+export function HeroSkeleton() {
+  return (
+    <div className="relative w-full h-[64vh] min-h-[440px] max-h-[620px] animate-pulse bg-[#1C231E] border-b border-[rgba(232,238,228,0.08)]">
+      <div className="mx-auto flex h-full max-w-[1380px] flex-col justify-end px-4 sm:px-6 lg:px-10 pb-14">
+        <div className="h-4 w-36 rounded bg-[#2B352D] mb-4" />
+        <div className="h-10 w-80 max-w-full rounded bg-[#2B352D] mb-3" />
+        <div className="h-4 w-[480px] max-w-full rounded bg-[#222A24] mb-6" />
+        <div className="flex gap-3">
+          <div className="h-11 w-36 rounded-lg bg-[#2B352D]" />
+          <div className="h-11 w-32 rounded-lg bg-[#222A24]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-4 sm:gap-5 animate-pulse">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i}>
+          <div className="aspect-[2/3] w-full rounded-xl bg-[#222A24] border border-[rgba(232,238,228,0.08)]" />
+          <div className="mt-2.5 h-3.5 w-4/5 rounded bg-[#2B352D]" />
+          <div className="mt-1.5 h-3 w-3/5 rounded bg-[#222A24]" />
         </div>
       ))}
     </div>
   );
 }
 
-export function HomeSkeleton() {
-  return (
-    <div className="mx-auto max-w-[1400px] px-4 pt-20 pb-8 sm:px-6 lg:px-8 space-y-12">
-      <div className="h-[520px] sm:h-[580px] w-full animate-pulse rounded-xl bg-[#111318]" />
-      {[1, 2].map((section) => (
-        <div key={section} className="space-y-4">
-          <div className="h-6 w-52 animate-pulse rounded bg-white/[0.08]" />
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
-            {[1, 2, 3, 4, 5, 6].map((c) => (
-              <div key={c} className="space-y-2">
-                <div className="aspect-[2/3] animate-pulse rounded-lg bg-[#14171E]" />
-                <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/[0.06]" />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}

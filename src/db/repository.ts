@@ -1,4 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
+import type { TasteSnapshot } from '../types/media.ts';
+import { normalizeWatchlistStatus } from '../lib/classification.ts';
 import { db } from './index.ts';
 import {
   customListItems,
@@ -6,6 +8,7 @@ import {
   favourites,
   follows,
   profiles,
+  recommendationFeedback,
   reviews,
   searchHistory,
   userPreferences,
@@ -14,7 +17,12 @@ import {
   watchlists,
 } from './schema.ts';
 
-export async function getOrCreateProfile(uid: string, email: string, displayName?: string, avatarUrl?: string) {
+export async function getOrCreateProfile(
+  uid: string,
+  email: string,
+  displayName?: string,
+  avatarUrl?: string
+) {
   try {
     const existing = await db.select().from(profiles).where(eq(profiles.uid, uid)).limit(1);
     if (existing.length > 0) {
@@ -35,7 +43,7 @@ export async function getOrCreateProfile(uid: string, email: string, displayName
       .values({
         uid,
         email,
-        displayName: displayName || email.split('@')[0] || 'Cinema Explorer',
+        displayName: displayName || email.split('@')[0] || 'Story Explorer',
         avatarUrl: avatarUrl || '',
         defaultRegion: 'IN',
       })
@@ -66,20 +74,51 @@ export async function getFullUserWorkspace(uid: string) {
       historyRows,
       favouriteRows,
       ratingRows,
+      feedbackRows,
       listRows,
       recentSearches,
     ] = await Promise.all([
       db.select().from(userPreferences).where(eq(userPreferences.userId, profile.id)).limit(1),
-      db.select().from(watchlists).where(eq(watchlists.userId, profile.id)).orderBy(desc(watchlists.addedAt)),
-      db.select().from(watchHistory).where(eq(watchHistory.userId, profile.id)).orderBy(desc(watchHistory.watchedAt)),
-      db.select().from(favourites).where(eq(favourites.userId, profile.id)).orderBy(desc(favourites.createdAt)),
-      db.select().from(userRatings).where(eq(userRatings.userId, profile.id)).orderBy(desc(userRatings.updatedAt)),
-      db.select().from(customLists).where(eq(customLists.userId, profile.id)).orderBy(desc(customLists.createdAt)),
-      db.select().from(searchHistory).where(eq(searchHistory.userId, profile.id)).orderBy(desc(searchHistory.createdAt)).limit(12),
+      db
+        .select()
+        .from(watchlists)
+        .where(eq(watchlists.userId, profile.id))
+        .orderBy(desc(watchlists.addedAt)),
+      db
+        .select()
+        .from(watchHistory)
+        .where(eq(watchHistory.userId, profile.id))
+        .orderBy(desc(watchHistory.watchedAt)),
+      db
+        .select()
+        .from(favourites)
+        .where(eq(favourites.userId, profile.id))
+        .orderBy(desc(favourites.createdAt)),
+      db
+        .select()
+        .from(userRatings)
+        .where(eq(userRatings.userId, profile.id))
+        .orderBy(desc(userRatings.updatedAt)),
+      db
+        .select()
+        .from(recommendationFeedback)
+        .where(eq(recommendationFeedback.userId, profile.id))
+        .orderBy(desc(recommendationFeedback.updatedAt)),
+      db
+        .select()
+        .from(customLists)
+        .where(eq(customLists.userId, profile.id))
+        .orderBy(desc(customLists.createdAt)),
+      db
+        .select()
+        .from(searchHistory)
+        .where(eq(searchHistory.userId, profile.id))
+        .orderBy(desc(searchHistory.createdAt))
+        .limit(12),
     ]);
 
     const listIds = listRows.map((l) => l.id);
-    const itemsByList: Record<number, typeof customListItems.$inferSelect[]> = {};
+    const itemsByList: Record<number, (typeof customListItems.$inferSelect)[]> = {};
     if (listIds.length > 0) {
       const allItems = await db.select().from(customListItems);
       for (const item of allItems) {
@@ -97,13 +136,17 @@ export async function getFullUserWorkspace(uid: string) {
         favoriteGenres: [],
         preferredLanguages: ['en', 'hi'],
         dubbingPreference: 'any',
-        minRating: 6.5,
+        minRating: 0,
         excludeWatched: true,
       },
-      watchlist: watchlistRows,
+      watchlist: watchlistRows.map((w) => ({
+        ...w,
+        status: normalizeWatchlistStatus(w.status),
+      })),
       watchHistory: historyRows,
       favourites: favouriteRows,
       ratings: ratingRows,
+      feedback: feedbackRows,
       customLists: listRows.map((l) => ({
         ...l,
         items: itemsByList[l.id] || [],
@@ -166,17 +209,23 @@ export async function updateProfileAndPreferences(
           favoriteGenres: data.favoriteGenres ?? [],
           preferredLanguages: data.preferredLanguages ?? ['en', 'hi'],
           dubbingPreference: data.dubbingPreference ?? 'any',
-          minRating: data.minRating ?? 6.5,
+          minRating: data.minRating ?? 0,
           excludeWatched: data.excludeWatched ?? true,
           updatedAt: new Date(),
         })
         .onConflictDoUpdate({
           target: userPreferences.userId,
           set: {
-            ...(data.preferredIndustries !== undefined ? { preferredIndustries: data.preferredIndustries } : {}),
+            ...(data.preferredIndustries !== undefined
+              ? { preferredIndustries: data.preferredIndustries }
+              : {}),
             ...(data.favoriteGenres !== undefined ? { favoriteGenres: data.favoriteGenres } : {}),
-            ...(data.preferredLanguages !== undefined ? { preferredLanguages: data.preferredLanguages } : {}),
-            ...(data.dubbingPreference !== undefined ? { dubbingPreference: data.dubbingPreference } : {}),
+            ...(data.preferredLanguages !== undefined
+              ? { preferredLanguages: data.preferredLanguages }
+              : {}),
+            ...(data.dubbingPreference !== undefined
+              ? { dubbingPreference: data.dubbingPreference }
+              : {}),
             ...(data.minRating !== undefined ? { minRating: data.minRating } : {}),
             ...(data.excludeWatched !== undefined ? { excludeWatched: data.excludeWatched } : {}),
             updatedAt: new Date(),
@@ -200,10 +249,12 @@ export interface MediaSnapshotInput {
   ratingSource?: string;
   genres?: string[];
   status?: string;
+  tasteSnapshot?: TasteSnapshot | null;
 }
 
 export async function upsertWatchlistItem(userId: number, item: MediaSnapshotInput) {
   try {
+    const normalizedStatus = normalizeWatchlistStatus(item.status);
     const rows = await db
       .insert(watchlists)
       .values({
@@ -217,15 +268,17 @@ export async function upsertWatchlistItem(userId: number, item: MediaSnapshotInp
         rating: item.rating ?? null,
         ratingSource: item.ratingSource || 'TMDB',
         genres: item.genres ?? [],
-        status: item.status || 'want_to_watch',
+        status: normalizedStatus,
+        tasteSnapshot: item.tasteSnapshot ?? null,
       })
       .onConflictDoUpdate({
         target: [watchlists.userId, watchlists.mediaKey],
         set: {
-          status: item.status || 'want_to_watch',
+          status: normalizedStatus,
           title: item.title,
           posterUrl: item.posterUrl || '',
           rating: item.rating ?? null,
+          ...(item.tasteSnapshot ? { tasteSnapshot: item.tasteSnapshot } : {}),
         },
       })
       .returning();
@@ -262,10 +315,14 @@ export async function upsertWatchHistoryItem(userId: number, item: MediaSnapshot
         rating: item.rating ?? null,
         ratingSource: item.ratingSource || 'TMDB',
         genres: item.genres ?? [],
+        tasteSnapshot: item.tasteSnapshot ?? null,
       })
       .onConflictDoUpdate({
         target: [watchHistory.userId, watchHistory.mediaKey],
-        set: { watchedAt: new Date() },
+        set: {
+          watchedAt: new Date(),
+          ...(item.tasteSnapshot ? { tasteSnapshot: item.tasteSnapshot } : {}),
+        },
       })
       .returning();
     return rows[0];
@@ -310,6 +367,7 @@ export async function toggleFavouriteItem(userId: number, item: MediaSnapshotInp
       rating: item.rating ?? null,
       ratingSource: item.ratingSource || 'TMDB',
       genres: item.genres ?? [],
+      tasteSnapshot: item.tasteSnapshot ?? null,
     });
     return { favourited: true };
   } catch (error) {
@@ -320,7 +378,14 @@ export async function toggleFavouriteItem(userId: number, item: MediaSnapshotInp
 
 export async function upsertUserRating(
   userId: number,
-  input: { mediaKey: string; title: string; mediaType: string; posterUrl?: string; score: number }
+  input: {
+    mediaKey: string;
+    title: string;
+    mediaType: string;
+    posterUrl?: string;
+    score: number;
+    tasteSnapshot?: TasteSnapshot | null;
+  }
 ) {
   try {
     const rows = await db
@@ -332,16 +397,70 @@ export async function upsertUserRating(
         mediaType: input.mediaType,
         posterUrl: input.posterUrl || '',
         score: input.score,
+        tasteSnapshot: input.tasteSnapshot ?? null,
       })
       .onConflictDoUpdate({
         target: [userRatings.userId, userRatings.mediaKey],
-        set: { score: input.score, updatedAt: new Date() },
+        set: {
+          score: input.score,
+          ...(input.tasteSnapshot ? { tasteSnapshot: input.tasteSnapshot } : {}),
+          updatedAt: new Date(),
+        },
       })
       .returning();
     return rows[0];
   } catch (error) {
     console.error('Database error in upsertUserRating:', error);
     throw new Error('Failed to save rating.', { cause: error });
+  }
+}
+
+export async function upsertRecommendationFeedback(
+  userId: number,
+  input: {
+    mediaKey: string;
+    sentiment: 'more' | 'less';
+    tasteSnapshot?: TasteSnapshot | null;
+  }
+) {
+  try {
+    const rows = await db
+      .insert(recommendationFeedback)
+      .values({
+        userId,
+        mediaKey: input.mediaKey,
+        sentiment: input.sentiment,
+        tasteSnapshot: input.tasteSnapshot ?? null,
+      })
+      .onConflictDoUpdate({
+        target: [recommendationFeedback.userId, recommendationFeedback.mediaKey],
+        set: {
+          sentiment: input.sentiment,
+          ...(input.tasteSnapshot ? { tasteSnapshot: input.tasteSnapshot } : {}),
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return rows[0];
+  } catch (error) {
+    console.error('Database error in upsertRecommendationFeedback:', error);
+    throw new Error('Failed to save feedback.', { cause: error });
+  }
+}
+
+export async function removeRecommendationFeedback(userId: number, mediaKey: string) {
+  try {
+    await db
+      .delete(recommendationFeedback)
+      .where(
+        and(
+          eq(recommendationFeedback.userId, userId),
+          eq(recommendationFeedback.mediaKey, mediaKey)
+        )
+      );
+  } catch (error) {
+    console.error('Database error in removeRecommendationFeedback:', error);
+    throw new Error('Failed to remove feedback.', { cause: error });
   }
 }
 

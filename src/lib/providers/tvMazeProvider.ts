@@ -1,6 +1,10 @@
 import type { CastMember, MediaItem } from '../../types/media.ts';
+import {
+  classifyTitle,
+  normalizeCountryCodes,
+  normalizeLanguageCode,
+} from '../classification.ts';
 import { fetchWithRetry, getCached, setCached } from './cache.ts';
-import { classifyIndustries } from './tmdbProvider.ts';
 
 const TVMAZE_BASE = 'https://api.tvmaze.com';
 
@@ -9,46 +13,87 @@ function stripHtml(html: string | null | undefined): string {
   return html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function normalizeLanguageCode(language: string | null | undefined): string {
-  const l = (language || '').toLowerCase();
-  if (l === 'korean') return 'ko';
-  if (l === 'japanese') return 'ja';
-  if (l === 'hindi') return 'hi';
-  if (l === 'chinese' || l === 'mandarin') return 'zh';
-  if (l === 'spanish') return 'es';
-  if (l === 'french') return 'fr';
-  if (l === 'german') return 'de';
-  if (l === 'tamil') return 'ta';
-  if (l === 'telugu') return 'te';
-  if (l === 'thai') return 'th';
-  return 'en';
+function deriveTvMazeMoods(genres: string[]): string[] {
+  const gLower = genres.map((g) => g.toLowerCase());
+  const moods = new Set<string>();
+  if (gLower.some((g) => g.includes('crime') || g.includes('thriller') || g.includes('mystery'))) {
+    moods.add('Suspenseful');
+    moods.add('Dark');
+  }
+  if (gLower.some((g) => g.includes('drama'))) moods.add('Emotional');
+  if (gLower.some((g) => g.includes('comedy'))) {
+    moods.add('Funny');
+    moods.add('Relaxing');
+  }
+  if (gLower.some((g) => g.includes('action') || g.includes('adventure'))) moods.add('Exciting');
+  if (gLower.some((g) => g.includes('science-fiction') || g.includes('sci-fi') || g.includes('supernatural'))) {
+    moods.add('Mind-bending');
+  }
+  if (gLower.some((g) => g.includes('horror'))) moods.add('Dark');
+  if (gLower.some((g) => g.includes('romance'))) moods.add('Romantic');
+  return Array.from(moods);
 }
 
-function normalizeTvMazeShow(raw: any): MediaItem {
-  const langCode = normalizeLanguageCode(raw.language);
-  const countryCode = raw.network?.country?.code || raw.webChannel?.country?.code || 'US';
-  const genres: string[] = Array.isArray(raw.genres) ? raw.genres : [];
-  const { primary, all } = classifyIndustries(langCode, [countryCode], genres);
+export function normalizeTvMazeShow(raw: any): MediaItem {
+  const originalLanguage = normalizeLanguageCode(raw.language);
+  const rawCountry = raw.network?.country?.code || raw.webChannel?.country?.code || null;
+  const countries = normalizeCountryCodes(rawCountry ? [rawCountry] : []);
+  const genres: string[] = Array.isArray(raw.genres) ? raw.genres.filter(Boolean) : [];
+
+  // Preserve format: 'series' even when medium is 'documentary' or 'reality'
+  const rawTypeHint =
+    typeof raw.type === 'string' && /documentary/i.test(raw.type)
+      ? [...genres, 'Documentary']
+      : typeof raw.type === 'string' && /reality/i.test(raw.type)
+        ? [...genres, 'Reality']
+        : genres;
+
+  const classification = classifyTitle({
+    source: 'tvmaze',
+    rawFormat: 'series',
+    originalLanguage,
+    countries,
+    genres: rawTypeHint,
+  });
 
   const releaseYear = raw.premiered ? Number(raw.premiered.slice(0, 4)) || null : null;
-  const rating = typeof raw.rating?.average === 'number' ? raw.rating.average : null;
+  const rating =
+    typeof raw.rating?.average === 'number' && raw.rating.average > 0
+      ? Number(raw.rating.average.toFixed(1))
+      : null;
 
-  const cast: CastMember[] = (raw._embedded?.cast || []).slice(0, 12).map((c: any) => ({
-    id: String(c.person?.id || Math.random()),
-    name: c.person?.name || 'Actor',
+  const cast: CastMember[] = (raw._embedded?.cast || []).slice(0, 12).map((c: any, idx: number) => ({
+    id: String(c.person?.id ?? `tvmaze-cast-${raw.id}-${idx}`),
+    name: c.person?.name || 'Unknown Actor',
     character: c.character?.name || 'Role',
     imageUrl: c.person?.image?.medium || undefined,
   }));
 
   const creators: string[] = (raw._embedded?.crew || [])
-    .filter((c: any) => /creator|showrunner|executive producer/i.test(c.type || ''))
+    .filter((c: any) => /creator|showrunner/i.test(c.type || ''))
     .map((c: any) => c.person?.name)
     .filter(Boolean)
     .slice(0, 4);
 
-  const episodesList = raw._embedded?.episodes || [];
+  const producers: string[] = (raw._embedded?.crew || [])
+    .filter((c: any) => /executive producer|producer/i.test(c.type || ''))
+    .map((c: any) => c.person?.name)
+    .filter(Boolean)
+    .slice(0, 4);
+
+  const hasEmbeddedEpisodes = Array.isArray(raw._embedded?.episodes) && raw._embedded.episodes.length > 0;
+  const episodesList = hasEmbeddedEpisodes ? raw._embedded.episodes : [];
   const seasonSet = new Set(episodesList.map((e: any) => e.season).filter(Boolean));
-  const networkName = raw.network?.name || raw.webChannel?.name;
+  const networkName = raw.network?.name || raw.webChannel?.name || null;
+
+  const subCategory =
+    classification.medium === 'documentary'
+      ? 'Documentary Series'
+      : classification.medium === 'reality'
+        ? 'Reality Series'
+        : raw.webChannel
+          ? 'Web Series'
+          : 'TV Series';
 
   return {
     key: `tvmaze:show:${raw.id}`,
@@ -60,34 +105,48 @@ function normalizeTvMazeShow(raw: any): MediaItem {
     title: raw.name || 'Untitled Series',
     originalTitle: raw.name || 'Untitled Series',
     overview: stripHtml(raw.summary),
-    mediaType: genres.includes('Documentary') ? 'documentary' : 'tv',
-    subCategory: raw.webChannel ? 'Web Series' : 'TV Series',
-    industry: primary,
-    industries: all,
+    format: classification.format,
+    medium: classification.medium,
+    region: classification.region,
+    classificationSource: classification.classificationSource,
+    mediaType: classification.mediaType,
+    subCategory,
+    industry: classification.industry,
+    industries: classification.industries,
     releaseDate: raw.premiered || null,
     releaseYear,
     runtimeMinutes: null,
-    episodeDuration: raw.averageRuntime || raw.runtime || null,
-    seasons: seasonSet.size > 0 ? seasonSet.size : null,
-    episodes: episodesList.length > 0 ? episodesList.length : null,
-    genres: genres.length > 0 ? genres : ['Drama'],
-    moods: genres.includes('Crime') || genres.includes('Thriller') ? ['Suspenseful', 'Dark'] : ['Emotional'],
-    originalLanguage: langCode,
-    spokenLanguages: raw.language ? [raw.language] : ['English'],
-    countries: [countryCode],
+    episodeDuration:
+      typeof raw.averageRuntime === 'number' && raw.averageRuntime > 0
+        ? raw.averageRuntime
+        : typeof raw.runtime === 'number' && raw.runtime > 0
+          ? raw.runtime
+          : null,
+    seasons: hasEmbeddedEpisodes && seasonSet.size > 0 ? seasonSet.size : null,
+    episodes: hasEmbeddedEpisodes ? episodesList.length : null,
+    isEpisodeCountVerified: hasEmbeddedEpisodes,
+    genres,
+    moods: deriveTvMazeMoods(genres),
+    originalLanguage,
+    spokenLanguages: raw.language ? [raw.language] : [],
+    countries,
     posterUrl: raw.image?.original || raw.image?.medium || '',
     backdropUrl: raw.image?.original || raw.image?.medium || '',
     rating,
-    ratingCount: rating ? 1200 : 0,
+    // TVmaze does not expose rating vote counts — keep honestly null rather than fabricating 1200
+    ratingCount: null,
     ratingSource: 'TVmaze',
-    popularity: raw.weight || 50,
+    popularity: typeof raw.weight === 'number' ? raw.weight : null,
     status: raw.status || null,
-    isUpcoming: raw.status === 'In Development' || (raw.premiered ? new Date(raw.premiered) > new Date() : false),
+    isUpcoming:
+      raw.status === 'In Development' ||
+      (raw.premiered ? new Date(raw.premiered) > new Date() : false),
     dubbingAvailable: [],
     keywords: networkName ? [networkName] : [],
     director: null,
     creators: Array.from(new Set(creators)),
     writers: [],
+    producers: Array.from(new Set(producers)),
     productionCompanies: networkName ? [networkName] : [],
     cast,
     trailers: [],

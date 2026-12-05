@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { APP_BRAND_NAME, APP_TAGLINE, formatPageTitle } from './lib/brand';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppPage, TopNav } from './components/layout/TopNav';
 import { HomePage } from './pages/HomePage';
-import { DiscoverPage } from './pages/DiscoverPage';
+import { DiscoverPage, type DiscoverPreset } from './pages/DiscoverPage';
 import { RecommendPage } from './pages/RecommendPage';
 import { SimilarPage } from './pages/SimilarPage';
 import { AnimePage } from './pages/AnimePage';
@@ -12,77 +13,216 @@ import { WatchlistPage } from './pages/WatchlistPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PublicListPage } from './pages/PublicListPage';
 
-function EverCtrlShell() {
-  const { toastMessage } = useApp();
-  const [page, setPage] = useState<AppPage>('home');
-  const [previousPage, setPreviousPage] = useState<AppPage>('home');
-  const [selectedMediaKey, setSelectedMediaKey] = useState<string | null>(null);
-  const [similarAnchorKey, setSimilarAnchorKey] = useState<string | null>(null);
-  const [publicListSlug, setPublicListSlug] = useState<string | null>(null);
-  const [discoverPreset, setDiscoverPreset] = useState<
-    { industry?: string; mediaType?: string; sortBy?: string } | undefined
-  >(undefined);
+interface RouteState {
+  page: AppPage;
+  mediaKey: string | null;
+  similarAnchorKey: string | null;
+  publicListSlug: string | null;
+  discoverPreset?: DiscoverPreset;
+}
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const mediaParam = params.get('media');
-    const listParam = params.get('list');
-    const pageParam = params.get('page') as AppPage | null;
-    if (mediaParam) {
-      setSelectedMediaKey(mediaParam);
-      setPage('detail');
-    } else if (listParam) {
-      setPublicListSlug(listParam);
-      setPage('public-list');
-    } else if (
-      pageParam &&
-      ['home', 'discover', 'recommend', 'similar', 'anime', 'watchlist', 'profile'].includes(
-        pageParam
-      )
-    ) {
-      setPage(pageParam);
+function parseLocationToRoute(): RouteState {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+
+  // Backward-compatible query params (?media=, ?list=, ?page=)
+  const legacyMedia = params.get('media');
+  if (legacyMedia) {
+    return { page: 'detail', mediaKey: legacyMedia, similarAnchorKey: null, publicListSlug: null };
+  }
+  const legacyList = params.get('list');
+  if (legacyList) {
+    return { page: 'public-list', mediaKey: null, similarAnchorKey: null, publicListSlug: legacyList };
+  }
+
+  if (pathname.startsWith('/title/')) {
+    const encoded = pathname.slice('/title/'.length);
+    const key = decodeURIComponent(encoded);
+    if (key) {
+      return { page: 'detail', mediaKey: key, similarAnchorKey: null, publicListSlug: null };
     }
+  }
+
+  if (pathname.startsWith('/list/')) {
+    const slug = decodeURIComponent(pathname.slice('/list/'.length));
+    if (slug) {
+      return { page: 'public-list', mediaKey: null, similarAnchorKey: null, publicListSlug: slug };
+    }
+  }
+
+  const pageFromPath = pathname === '/' ? params.get('page') || 'home' : pathname.slice(1);
+  if (pageFromPath === 'discover') {
+    const preset: DiscoverPreset = {
+      industry: params.get('industry') || undefined,
+      region: params.get('region') || params.get('regions') || undefined,
+      mediaType: params.get('mediaType') || undefined,
+      format: params.get('format') || undefined,
+      medium: params.get('medium') || undefined,
+      language: params.get('language') || undefined,
+      genre: params.get('genre') || params.get('genres') || undefined,
+      sortBy: params.get('sortBy') || undefined,
+      query: params.get('q') || undefined,
+    };
+    const hasAny = Object.values(preset).some(Boolean);
+    return {
+      page: 'discover',
+      mediaKey: null,
+      similarAnchorKey: null,
+      publicListSlug: null,
+      discoverPreset: hasAny ? preset : undefined,
+    };
+  }
+
+  if (pageFromPath === 'similar') {
+    return {
+      page: 'similar',
+      mediaKey: null,
+      similarAnchorKey: params.get('anchor') || null,
+      publicListSlug: null,
+    };
+  }
+
+  if (['recommend', 'anime', 'watchlist', 'profile'].includes(pageFromPath)) {
+    return {
+      page: pageFromPath as AppPage,
+      mediaKey: null,
+      similarAnchorKey: null,
+      publicListSlug: null,
+    };
+  }
+
+  return { page: 'home', mediaKey: null, similarAnchorKey: null, publicListSlug: null };
+}
+
+function buildUrlForRoute(route: RouteState): string {
+  if (route.page === 'detail' && route.mediaKey) {
+    return `/title/${encodeURIComponent(route.mediaKey)}`;
+  }
+  if (route.page === 'public-list' && route.publicListSlug) {
+    return `/list/${encodeURIComponent(route.publicListSlug)}`;
+  }
+  if (route.page === 'similar') {
+    return route.similarAnchorKey
+      ? `/similar?anchor=${encodeURIComponent(route.similarAnchorKey)}`
+      : '/similar';
+  }
+  if (route.page === 'discover') {
+    const qs = new URLSearchParams();
+    if (route.discoverPreset) {
+      if (route.discoverPreset.industry) qs.set('industry', route.discoverPreset.industry);
+      if (route.discoverPreset.region) qs.set('region', route.discoverPreset.region);
+      if (route.discoverPreset.mediaType) qs.set('mediaType', route.discoverPreset.mediaType);
+      if (route.discoverPreset.format) qs.set('format', route.discoverPreset.format);
+      if (route.discoverPreset.medium) qs.set('medium', route.discoverPreset.medium);
+      if (route.discoverPreset.language) qs.set('language', route.discoverPreset.language);
+      if (route.discoverPreset.genre) qs.set('genre', route.discoverPreset.genre);
+      if (route.discoverPreset.sortBy) qs.set('sortBy', route.discoverPreset.sortBy);
+      if (route.discoverPreset.query) qs.set('q', route.discoverPreset.query);
+    }
+    const str = qs.toString();
+    return str ? `/discover?${str}` : '/discover';
+  }
+  if (route.page === 'home') return '/';
+  return `/${route.page}`;
+}
+
+function FlickscapeShell() {
+  const { toastMessage } = useApp();
+  const [route, setRoute] = useState<RouteState>(() => parseLocationToRoute());
+
+  const pushRoute = useCallback((next: RouteState, replace = false) => {
+    const url = buildUrlForRoute(next);
+    const current = window.location.pathname + window.location.search;
+    if (current !== url) {
+      if (replace) window.history.replaceState(next, '', url);
+      else window.history.pushState(next, '', url);
+    }
+    setRoute(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseLocationToRoute());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const titleMap: Record<AppPage, string | null> = {
+      home: null,
+      discover: 'Discover',
+      recommend: 'For You',
+      similar: 'Similar Titles',
+      anime: 'Anime',
+      watchlist: 'My Library',
+      profile: 'Profile & Taste',
+      detail: 'Title Details',
+      'public-list': 'Curated List',
+    };
+    document.title = formatPageTitle(titleMap[route.page]);
+  }, [route.page]);
+
   const navigate = (nextPage: AppPage) => {
-    setPage(nextPage);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    pushRoute({
+      page: nextPage,
+      mediaKey: null,
+      similarAnchorKey: nextPage === 'similar' ? route.similarAnchorKey : null,
+      publicListSlug: null,
+    });
   };
 
   const handleSelectMedia = (key: string) => {
-    if (page !== 'detail') setPreviousPage(page);
-    setSelectedMediaKey(key);
-    setPage('detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    pushRoute({
+      page: 'detail',
+      mediaKey: key,
+      similarAnchorKey: null,
+      publicListSlug: null,
+    });
   };
 
   const handleFindSimilar = (key: string) => {
-    setSimilarAnchorKey(key);
-    setPage('similar');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    pushRoute({
+      page: 'similar',
+      mediaKey: null,
+      similarAnchorKey: key,
+      publicListSlug: null,
+    });
   };
 
-  const handleNavigateDiscover = (preset?: {
-    industry?: string;
-    mediaType?: string;
-    sortBy?: string;
-  }) => {
-    setDiscoverPreset(preset);
-    setPage('discover');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleNavigateDiscover = (preset?: DiscoverPreset) => {
+    pushRoute({
+      page: 'discover',
+      mediaKey: null,
+      similarAnchorKey: null,
+      publicListSlug: null,
+      discoverPreset: preset,
+    });
+  };
+
+  const handleBackFromDetail = () => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      navigate('home');
+    }
   };
 
   const viewKey =
-    page === 'detail'
-      ? `detail-${selectedMediaKey}`
-      : page === 'public-list'
-        ? `public-${publicListSlug}`
-        : page;
+    route.page === 'detail'
+      ? `detail-${route.mediaKey}`
+      : route.page === 'public-list'
+        ? `public-${route.publicListSlug}`
+        : route.page === 'similar'
+          ? `similar-${route.similarAnchorKey || 'none'}`
+          : route.page;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#090A0D] text-[#F4F4F5]">
+    <div className="min-h-screen flex flex-col bg-[#171D19] text-[#F0F1E9]">
       <TopNav
-        currentPage={page}
+        currentPage={route.page}
         routeKey={viewKey}
         onNavigate={navigate}
         onSelectMedia={handleSelectMedia}
@@ -98,7 +238,7 @@ function EverCtrlShell() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14, ease: 'easeOut' }}
           >
-            {page === 'home' && (
+            {route.page === 'home' && (
               <HomePage
                 onSelectMedia={handleSelectMedia}
                 onNavigateDiscover={handleNavigateDiscover}
@@ -108,43 +248,59 @@ function EverCtrlShell() {
               />
             )}
 
-            {page === 'discover' && (
-              <DiscoverPage initialPreset={discoverPreset} onSelectMedia={handleSelectMedia} />
-            )}
-
-            {page === 'recommend' && <RecommendPage onSelectMedia={handleSelectMedia} />}
-
-            {page === 'similar' && (
-              <SimilarPage initialAnchorKey={similarAnchorKey} onSelectMedia={handleSelectMedia} />
-            )}
-
-            {page === 'anime' && <AnimePage onSelectMedia={handleSelectMedia} />}
-
-            {page === 'watchlist' && (
-              <WatchlistPage
+            {route.page === 'discover' && (
+              <DiscoverPage
+                initialPreset={route.discoverPreset}
                 onSelectMedia={handleSelectMedia}
-                onOpenPublicList={(slug) => {
-                  setPublicListSlug(slug);
-                  navigate('public-list');
+              />
+            )}
+
+            {route.page === 'recommend' && <RecommendPage onSelectMedia={handleSelectMedia} />}
+
+            {route.page === 'similar' && (
+              <SimilarPage
+                initialAnchorKey={route.similarAnchorKey}
+                onSelectMedia={handleSelectMedia}
+                onAnchorChange={(anchorKey) => {
+                  const url = anchorKey
+                    ? `/similar?anchor=${encodeURIComponent(anchorKey)}`
+                    : '/similar';
+                  window.history.replaceState({ ...route, similarAnchorKey: anchorKey }, '', url);
                 }}
               />
             )}
 
-            {page === 'profile' && <ProfilePage onSelectMedia={handleSelectMedia} />}
+            {route.page === 'anime' && <AnimePage onSelectMedia={handleSelectMedia} />}
 
-            {page === 'detail' && selectedMediaKey && (
+            {route.page === 'watchlist' && (
+              <WatchlistPage
+                onSelectMedia={handleSelectMedia}
+                onOpenPublicList={(slug) => {
+                  pushRoute({
+                    page: 'public-list',
+                    mediaKey: null,
+                    similarAnchorKey: null,
+                    publicListSlug: slug,
+                  });
+                }}
+              />
+            )}
+
+            {route.page === 'profile' && <ProfilePage onSelectMedia={handleSelectMedia} />}
+
+            {route.page === 'detail' && route.mediaKey && (
               <DetailPage
-                key={selectedMediaKey}
-                mediaKey={selectedMediaKey}
-                onBack={() => navigate(previousPage)}
+                key={route.mediaKey}
+                mediaKey={route.mediaKey}
+                onBack={handleBackFromDetail}
                 onSelectMedia={handleSelectMedia}
                 onFindSimilar={handleFindSimilar}
               />
             )}
 
-            {page === 'public-list' && publicListSlug && (
+            {route.page === 'public-list' && route.publicListSlug && (
               <PublicListPage
-                shareSlug={publicListSlug}
+                shareSlug={route.publicListSlug}
                 onBack={() => navigate('home')}
                 onSelectMedia={handleSelectMedia}
               />
@@ -153,31 +309,34 @@ function EverCtrlShell() {
         </AnimatePresence>
       </main>
 
-      <footer className="border-t border-white/[0.08] bg-[#090A0D] pb-20 md:pb-8">
-        <div className="mx-auto flex max-w-[1440px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-4 py-8 sm:px-6 lg:px-10 text-xs text-zinc-500">
+      <footer className="border-t border-[rgba(232,238,228,0.10)] bg-[#171D19] pb-24 md:pb-10">
+        <div className="mx-auto flex max-w-[1380px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-4 py-8 sm:px-6 lg:px-10 text-xs text-[#8B968D]">
           <div>
-            <p className="font-display text-sm font-semibold text-zinc-200">
-              Ever<span className="text-orange-500">Ctrl</span> — Discover something worth watching.
+            <p className="font-display text-sm font-semibold text-[#F0F1E9] tracking-tight">
+              {APP_BRAND_NAME} <span className="text-[#8B968D] font-normal">— {APP_TAGLINE}</span>
             </p>
-            <p className="mt-1">
-              Global entertainment discovery across movies, web series, anime, and regional cinema.
+            <p className="mt-1 text-[#8B968D]">
+              Editorial discovery across global cinema, episodic television, anime, and regional storytelling.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
-            <button type="button" onClick={() => navigate('discover')} className="hover:text-zinc-200">
+          <div className="flex flex-wrap items-center gap-5 text-[#B8C1B6]">
+            <button type="button" onClick={() => navigate('discover')} className="hover:text-[#F0F1E9] transition-colors">
               Discover
             </button>
-            <button type="button" onClick={() => navigate('recommend')} className="hover:text-zinc-200">
-              Recommendations
+            <button type="button" onClick={() => navigate('recommend')} className="hover:text-[#F0F1E9] transition-colors">
+              For You
             </button>
-            <button type="button" onClick={() => navigate('similar')} className="hover:text-zinc-200">
+            <button type="button" onClick={() => navigate('similar')} className="hover:text-[#F0F1E9] transition-colors">
               Similar Titles
             </button>
-            <button type="button" onClick={() => navigate('anime')} className="hover:text-zinc-200">
-              Anime Hub
+            <button type="button" onClick={() => navigate('anime')} className="hover:text-[#F0F1E9] transition-colors">
+              Anime
             </button>
-            <button type="button" onClick={() => navigate('profile')} className="hover:text-zinc-200">
-              Preferences
+            <button type="button" onClick={() => navigate('watchlist')} className="hover:text-[#F0F1E9] transition-colors">
+              Library
+            </button>
+            <button type="button" onClick={() => navigate('profile')} className="hover:text-[#F0F1E9] transition-colors">
+              Profile
             </button>
           </div>
         </div>
@@ -186,14 +345,14 @@ function EverCtrlShell() {
       <AnimatePresence>
         {toastMessage && (
           <motion.div
-            key="everctrl-toast"
+            key="flickscape-toast"
             role="status"
             aria-live="polite"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.16 }}
-            className="fixed bottom-20 md:bottom-6 right-4 z-50 rounded-lg border border-orange-500/40 bg-[#111318] px-4 py-3 text-xs font-medium text-white shadow-2xl"
+            className="fixed bottom-20 md:bottom-6 right-4 z-50 rounded-xl border border-[#A3B9A4]/40 bg-[#2B352D] px-4 py-3 text-xs font-medium text-[#F0F1E9] shadow-2xl"
           >
             {toastMessage}
           </motion.div>
@@ -207,7 +366,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>
-        <EverCtrlShell />
+        <FlickscapeShell />
       </AppProvider>
     </MotionConfig>
   );

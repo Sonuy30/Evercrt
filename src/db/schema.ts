@@ -11,6 +11,8 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
+import type { TasteSnapshot } from '../types/media';
+
 export const profiles = pgTable('profiles', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
@@ -34,7 +36,7 @@ export const userPreferences = pgTable('user_preferences', {
   favoriteGenres: jsonb('favorite_genres').$type<string[]>().notNull().default([]),
   preferredLanguages: jsonb('preferred_languages').$type<string[]>().notNull().default(['en', 'hi']),
   dubbingPreference: text('dubbing_preference').notNull().default('any'),
-  minRating: real('min_rating').notNull().default(6.5),
+  minRating: real('min_rating').notNull().default(0),
   excludeWatched: boolean('exclude_watched').notNull().default(true),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -55,7 +57,8 @@ export const watchlists = pgTable(
     rating: real('rating'),
     ratingSource: text('rating_source').notNull().default('TMDB'),
     genres: jsonb('genres').$type<string[]>().notNull().default([]),
-    status: text('status').notNull().default('want_to_watch'),
+    status: text('status').notNull().default('plan_to_watch'),
+    tasteSnapshot: jsonb('taste_snapshot').$type<TasteSnapshot | null>(),
     addedAt: timestamp('added_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('watchlists_user_media_idx').on(table.userId, table.mediaKey)]
@@ -77,6 +80,7 @@ export const watchHistory = pgTable(
     rating: real('rating'),
     ratingSource: text('rating_source').notNull().default('TMDB'),
     genres: jsonb('genres').$type<string[]>().notNull().default([]),
+    tasteSnapshot: jsonb('taste_snapshot').$type<TasteSnapshot | null>(),
     watchedAt: timestamp('watched_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('watch_history_user_media_idx').on(table.userId, table.mediaKey)]
@@ -98,6 +102,7 @@ export const favourites = pgTable(
     rating: real('rating'),
     ratingSource: text('rating_source').notNull().default('TMDB'),
     genres: jsonb('genres').$type<string[]>().notNull().default([]),
+    tasteSnapshot: jsonb('taste_snapshot').$type<TasteSnapshot | null>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('favourites_user_media_idx').on(table.userId, table.mediaKey)]
@@ -115,9 +120,25 @@ export const userRatings = pgTable(
     mediaType: text('media_type').notNull(),
     posterUrl: text('poster_url').notNull().default(''),
     score: real('score').notNull(),
+    tasteSnapshot: jsonb('taste_snapshot').$type<TasteSnapshot | null>(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('user_ratings_user_media_idx').on(table.userId, table.mediaKey)]
+);
+
+export const recommendationFeedback = pgTable(
+  'recommendation_feedback',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => profiles.id, { onDelete: 'cascade' })
+      .notNull(),
+    mediaKey: text('media_key').notNull(),
+    sentiment: text('sentiment').notNull(),
+    tasteSnapshot: jsonb('taste_snapshot').$type<TasteSnapshot | null>(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('rec_feedback_user_media_idx').on(table.userId, table.mediaKey)]
 );
 
 export const reviews = pgTable('reviews', {
@@ -200,6 +221,7 @@ export const profilesRelations = relations(profiles, ({ one, many }) => ({
   watchHistory: many(watchHistory),
   favourites: many(favourites),
   ratings: many(userRatings),
+  feedback: many(recommendationFeedback),
   reviews: many(reviews),
   customLists: many(customLists),
 }));

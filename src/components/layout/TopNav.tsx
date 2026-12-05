@@ -1,7 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Bookmark, Compass, Film, Home, Sparkles, Tv } from 'lucide-react';
-import { motion } from 'motion/react';
+import {
+  Bookmark,
+  Compass,
+  Flame,
+  Globe,
+  Home,
+  LogIn,
+  Search,
+  Sparkles,
+  Tv,
+  User,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { APP_BRAND_NAME } from '../../lib/brand';
 import { GlobalSearchBar } from '../navigation/GlobalSearchBar';
 
 export type AppPage =
@@ -17,19 +29,29 @@ export type AppPage =
 
 interface TopNavProps {
   currentPage: AppPage;
-  routeKey: string;
+  routeKey?: string;
   onNavigate: (page: AppPage) => void;
   onSelectMedia: (key: string) => void;
   onFindSimilar: (key: string) => void;
 }
 
-const NAV_LINKS: Array<{ page: AppPage; label: string }> = [
-  { page: 'home', label: 'Home' },
-  { page: 'discover', label: 'Discover' },
-  { page: 'recommend', label: 'Recommend' },
-  { page: 'similar', label: 'Similar' },
-  { page: 'anime', label: 'Anime' },
-  { page: 'watchlist', label: 'Watchlist' },
+const REGIONS = [
+  { code: 'IN', label: 'India' },
+  { code: 'US', label: 'United States' },
+  { code: 'GB', label: 'United Kingdom' },
+  { code: 'CA', label: 'Canada' },
+  { code: 'AU', label: 'Australia' },
+  { code: 'JP', label: 'Japan' },
+  { code: 'KR', label: 'South Korea' },
+];
+
+const NAV_ITEMS: Array<{ id: AppPage; label: string }> = [
+  { id: 'home', label: 'Home' },
+  { id: 'discover', label: 'Discover' },
+  { id: 'recommend', label: 'For You' },
+  { id: 'similar', label: 'Similar' },
+  { id: 'anime', label: 'Anime' },
+  { id: 'watchlist', label: 'Library' },
 ];
 
 export function TopNav({
@@ -39,131 +61,196 @@ export function TopNav({
   onSelectMedia,
   onFindSimilar,
 }: TopNavProps) {
-  const { user, workspace, signInWithGoogle } = useApp();
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 36);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  const isHomeOverlay = currentPage === 'home' && !scrolled;
+  const { user, region, setRegion, signInWithGoogle, workspace } = useApp();
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   return (
     <>
-      <header
-        className={`z-40 transition-colors duration-200 ${
-          currentPage === 'home' ? 'fixed top-0 inset-x-0' : 'sticky top-0'
-        } ${
-          isHomeOverlay
-            ? 'border-b border-transparent bg-gradient-to-b from-[#090A0D]/85 via-[#090A0D]/45 to-transparent'
-            : 'border-b border-white/[0.08] bg-[#090A0D]/95 backdrop-blur-md'
-        }`}
-      >
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-4 lg:gap-8 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Wordmark + Primary Nav */}
-          <div className="flex items-center gap-5 lg:gap-8 min-w-0">
+      <header className="sticky top-0 z-40 border-b border-[rgba(232,238,228,0.10)] bg-[#171D19]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-3 xl:gap-4 px-4 sm:px-6 lg:px-6 xl:px-10">
+          {/* Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="flex items-center gap-2.5 shrink-0 focus:outline-none group"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#A3B9A4]/35 bg-[#222A24] text-[#A3B9A4] transition-colors group-hover:border-[#A3B9A4]/60">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M10 9.2L15.2 12L10 14.8V9.2Z" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="font-display text-lg font-semibold tracking-tight text-[#F0F1E9] whitespace-nowrap">
+              {APP_BRAND_NAME}
+            </span>
+          </button>
+
+          {/* Primary Desktop Navigation */}
+          <nav aria-label="Primary" className="hidden lg:flex items-center gap-0.5 xl:gap-1 shrink-0">
+            {NAV_ITEMS.map((item) => {
+              const active = currentPage === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.id)}
+                  className={`relative whitespace-nowrap rounded-lg px-2.5 xl:px-3 py-2 text-sm font-medium transition-colors ${
+                    active
+                      ? 'bg-[#2B352D] text-[#F0F1E9]'
+                      : 'text-[#B8C1B6] hover:bg-[#222A24] hover:text-[#F0F1E9]'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span className="absolute bottom-0.5 left-2.5 right-2.5 xl:left-3 xl:right-3 h-0.5 rounded-full bg-[#A3B9A4]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Search + Region + Profile */}
+          <div className="flex items-center gap-2 xl:gap-2.5 flex-1 lg:flex-initial justify-end min-w-0">
+            <div className="hidden md:block flex-1 lg:flex-none lg:w-44 xl:w-64">
+              <GlobalSearchBar
+                onSelectMedia={onSelectMedia}
+                onFindSimilar={onFindSimilar}
+                routeKey={routeKey}
+              />
+            </div>
+
             <button
               type="button"
-              onClick={() => onNavigate('home')}
-              className="font-display text-xl font-bold tracking-[-0.03em] text-zinc-100 whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              aria-label="Toggle search"
+              className="flex md:hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#222A24] text-[#B8C1B6]"
             >
-              Ever<span className="text-orange-500">Ctrl</span>
+              {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
             </button>
 
-            <nav aria-label="Main navigation" className="hidden md:flex items-center gap-4 lg:gap-6">
-              {NAV_LINKS.map((link) => {
-                const active = currentPage === link.page;
-                return (
-                  <button
-                    key={link.page}
-                    type="button"
-                    onClick={() => onNavigate(link.page)}
-                    className={`relative py-1.5 text-[13px] lg:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      active ? 'text-white' : 'text-zinc-300/80 hover:text-white'
-                    }`}
-                  >
-                    {link.label}
-                    {active && (
-                      <motion.span
-                        layoutId="everctrl-nav-underline"
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                        className="absolute inset-x-0 -bottom-[14px] h-[2px] bg-orange-500"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Zone 2: Integrated Global Search + Profile / Sign-In */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <GlobalSearchBar
-              routeKey={routeKey}
-              onSelectMedia={onSelectMedia}
-              onFindSimilar={onFindSimilar}
-            />
+            <label className="hidden sm:inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#222A24] px-2.5 h-9 text-xs text-[#B8C1B6]">
+              <Globe className="h-3.5 w-3.5 text-[#A3B9A4]" aria-hidden="true" />
+              <select
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                aria-label="Streaming region"
+                className="bg-transparent text-xs font-medium text-[#F0F1E9] focus:outline-none cursor-pointer"
+              >
+                {REGIONS.map((r) => (
+                  <option key={r.code} value={r.code} className="bg-[#222A24] text-[#F0F1E9]">
+                    {r.code}
+                  </option>
+                ))}
+              </select>
+            </label>
 
             {user ? (
               <button
                 type="button"
                 onClick={() => onNavigate('profile')}
-                className="h-9 px-3.5 text-xs font-medium rounded-md border border-white/12 bg-[#14171E]/90 text-zinc-100 hover:border-orange-500/50 transition-colors whitespace-nowrap shrink-0 max-w-[140px] truncate"
+                aria-label="Profile and preferences"
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border h-9 px-2.5 text-xs font-medium transition-colors ${
+                  currentPage === 'profile'
+                    ? 'border-[#A3B9A4]/60 bg-[#2B352D] text-[#F0F1E9]'
+                    : 'border-[rgba(232,238,228,0.12)] bg-[#222A24] text-[#F0F1E9] hover:bg-[#333E35]'
+                }`}
               >
-                {workspace.displayName || 'Profile'}
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt=""
+                    className="h-5 w-5 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <User className="h-4 w-4 text-[#A3B9A4]" />
+                )}
+                <span className="hidden sm:inline max-w-[96px] truncate">
+                  {workspace.displayName || 'Profile'}
+                </span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentPage === 'profile') {
-                    signInWithGoogle();
-                  } else {
-                    onNavigate('profile');
-                  }
-                }}
-                className="h-9 px-3.5 sm:px-4 text-xs font-semibold rounded-md bg-orange-500 text-zinc-950 hover:bg-orange-400 transition-colors whitespace-nowrap shrink-0"
-              >
-                Sign In
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('profile')}
+                  aria-label="Guest profile and preferences"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                    currentPage === 'profile'
+                      ? 'border-[#A3B9A4]/60 bg-[#2B352D] text-[#F0F1E9]'
+                      : 'border-[rgba(232,238,228,0.12)] bg-[#222A24] text-[#B8C1B6] hover:bg-[#333E35] hover:text-[#F0F1E9]'
+                  }`}
+                >
+                  <User className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={signInWithGoogle}
+                  className="hidden sm:inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg bg-[#A3B9A4] h-9 px-3 text-xs font-semibold text-[#171D19] hover:bg-[#B6CDB6] transition-colors"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Sign In
+                </button>
+              </div>
             )}
           </div>
         </div>
+
+        {/* Mobile expandable search drawer */}
+        {mobileSearchOpen && (
+          <div className="md:hidden border-t border-[rgba(232,238,228,0.10)] bg-[#171D19] px-4 py-3">
+            <GlobalSearchBar
+              onSelectMedia={(k) => {
+                setMobileSearchOpen(false);
+                onSelectMedia(k);
+              }}
+              onFindSimilar={(k) => {
+                setMobileSearchOpen(false);
+                onFindSimilar(k);
+              }}
+              routeKey={routeKey}
+            />
+          </div>
+        )}
       </header>
 
-      {/* Mobile Bottom Navigation (56px <= 7% of 844px mobile viewport height) */}
+      {/* Mobile / Tablet Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around border-t border-white/[0.08] bg-[#090A0D]/95 backdrop-blur-md md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 flex lg:hidden items-center justify-around border-t border-[rgba(232,238,228,0.10)] bg-[#171D19]/95 px-2 py-1.5 backdrop-blur-md"
       >
         {[
-          { page: 'home' as AppPage, label: 'Home', Icon: Home },
-          { page: 'discover' as AppPage, label: 'Discover', Icon: Compass },
-          { page: 'recommend' as AppPage, label: 'For You', Icon: Sparkles },
-          { page: 'anime' as AppPage, label: 'Anime', Icon: Tv },
-          { page: 'watchlist' as AppPage, label: 'Library', Icon: Bookmark },
-          { page: 'similar' as AppPage, label: 'Similar', Icon: Film },
-        ].map(({ page, label, Icon }) => {
-          const active = currentPage === page;
+          { id: 'home' as AppPage, label: 'Home', icon: Home },
+          { id: 'discover' as AppPage, label: 'Discover', icon: Compass },
+          { id: 'recommend' as AppPage, label: 'For You', icon: Sparkles },
+          { id: 'anime' as AppPage, label: 'Anime', icon: Tv },
+          { id: 'watchlist' as AppPage, label: 'Library', icon: Bookmark },
+        ].map(({ id, label, icon: Icon }) => {
+          const active = currentPage === id;
           return (
             <button
-              key={page}
+              key={id}
               type="button"
-              onClick={() => onNavigate(page)}
-              className={`relative flex flex-1 min-w-0 min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                active ? 'text-orange-400' : 'text-zinc-400 hover:text-zinc-200'
+              onClick={() => onNavigate(id)}
+              className={`flex min-h-[44px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                active ? 'text-[#A3B9A4]' : 'text-[#8B968D] hover:text-[#F0F1E9]'
               }`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
-              <span className="truncate">{label}</span>
+              <span>{label}</span>
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => onNavigate('similar')}
+          className={`hidden sm:flex min-h-[44px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+            currentPage === 'similar' ? 'text-[#A3B9A4]' : 'text-[#8B968D] hover:text-[#F0F1E9]'
+          }`}
+        >
+          <Flame className="h-4 w-4" aria-hidden="true" />
+          <span>Similar</span>
+        </button>
       </nav>
     </>
   );

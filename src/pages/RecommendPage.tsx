@@ -1,710 +1,621 @@
-import { useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bookmark,
-  Check,
-  Film,
-  RotateCcw,
-  Sparkles,
-  Star,
-  Tv,
-} from 'lucide-react';
-import { RecommendedMediaItem } from '../types/media';
-import { PosterImage } from '../components/media/PosterImage';
-import { PosterGridSkeleton } from '../components/ui/Skeleton';
+import { useCallback, useEffect, useState } from 'react';
+import { Filter, RotateCcw, Sliders, Sparkles } from 'lucide-react';
+import { MediaCard } from '../components/cards/MediaCard';
+import { MediaCardSkeleton } from '../components/ui/Skeleton';
 import { useApp } from '../context/AppContext';
+import type { MediaRegion, RecommendedMediaItem } from '../types/media';
 
 interface RecommendPageProps {
   onSelectMedia: (key: string) => void;
 }
 
-const STEP_LABELS = [
-  'Format',
-  'Industries',
-  'Genres',
-  'Mood',
-  'Fine-Tune',
-  'Your Picks',
+interface RecommendationMeta {
+  isPersonalized: boolean;
+  coldStart: boolean;
+  tasteSignalCount: number;
+  appliedHardFilters: string[];
+  appliedSoftPreferences: string[];
+}
+
+const CONTENT_TYPES = [
+  { id: 'any', label: 'Any Format' },
+  { id: 'movie', label: 'Feature Films' },
+  { id: 'tv', label: 'TV & Web Series' },
+  { id: 'anime', label: 'Anime' },
+  { id: 'documentary', label: 'Documentaries' },
+] as const;
+
+const REGION_CHOICES: Array<{ value: MediaRegion; label: string }> = [
+  { value: 'US_HOLLYWOOD', label: 'Hollywood' },
+  { value: 'IN_BOLLYWOOD', label: 'Bollywood' },
+  { value: 'IN_SOUTH', label: 'South Indian' },
+  { value: 'IN_REGIONAL', label: 'Indian Regional' },
+  { value: 'KR', label: 'Korean' },
+  { value: 'JP', label: 'Japanese' },
+  { value: 'CN', label: 'Chinese' },
+  { value: 'TH', label: 'Thai' },
+  { value: 'EUROPE', label: 'European' },
+  { value: 'INTERNATIONAL', label: 'International' },
 ];
 
-const STEP_TITLES = [
-  'What do you want to watch?',
-  'Which entertainment industries interest you?',
-  'Pick the genres you enjoy',
-  'What mood fits tonight?',
-  'Fine-tune optional preferences',
-  'Your Personalized Recommendations',
-];
-
-const WIZARD_INDUSTRIES = [
-  'Hollywood',
-  'Bollywood',
-  'South Indian',
-  'Korean',
-  'Japanese',
-  'Chinese',
-  'Other international',
-  'No preference',
-];
-
-const WIZARD_GENRES = [
+const GENRE_CHOICES = [
   'Action',
-  'Adventure',
-  'Thriller',
-  'Crime',
-  'Romance',
-  'Comedy',
-  'Horror',
-  'Mystery',
-  'Science Fiction',
-  'Fantasy',
   'Drama',
-  'Animation',
-  'Family',
-  'Documentary',
-  'Others',
+  'Thriller',
+  'Mystery',
+  'Crime',
+  'Science Fiction',
+  'Comedy',
+  'Romance',
+  'Fantasy',
+  'Horror',
+  'History',
+  'Adventure',
 ];
 
-const WIZARD_MOODS = [
-  { name: 'Mind-bending', hint: 'Layered twists & high-concept ideas' },
-  { name: 'Emotional', hint: 'Character-driven resonance' },
-  { name: 'Exciting', hint: 'High momentum & spectacle' },
-  { name: 'Relaxing', hint: 'Warm, gentle & comforting pacing' },
-  { name: 'Dark', hint: 'Gritty atmosphere & moral tension' },
-  { name: 'Suspenseful', hint: 'Edge-of-your-seat mystery' },
-  { name: 'Funny', hint: 'Sharp comedy & levity' },
-  { name: 'Inspirational', hint: 'Uplifting human stories' },
-  { name: 'Romantic', hint: 'Intimate chemistry & longing' },
+const MOOD_CHOICES = [
+  'Suspenseful',
+  'Mind-bending',
+  'Emotional',
+  'Exciting',
+  'Funny',
+  'Dark',
+  'Relaxing',
+  'Romantic',
+  'Inspirational',
+];
+
+const LANGUAGE_CHOICES = [
+  { code: 'any', label: 'Any Language' },
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'Hindi' },
+  { code: 'ta', label: 'Tamil' },
+  { code: 'te', label: 'Telugu' },
+  { code: 'ml', label: 'Malayalam' },
+  { code: 'kn', label: 'Kannada' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'zh', label: 'Mandarin' },
+];
+
+const STREAMING_CHOICES = [
+  { value: 'any', label: 'Any Service' },
+  { value: 'Netflix', label: 'Netflix' },
+  { value: 'Amazon Prime', label: 'Prime Video' },
+  { value: 'Hotstar', label: 'Disney+ Hotstar' },
+  { value: 'Apple TV', label: 'Apple TV+' },
+  { value: 'Crunchyroll', label: 'Crunchyroll' },
+  { value: 'SonyLIV', label: 'SonyLIV' },
+  { value: 'ZEE5', label: 'ZEE5' },
 ];
 
 export function RecommendPage({ onSelectMedia }: RecommendPageProps) {
-  const { workspace, region, getToken, addToWatchlist, removeFromWatchlist } = useApp();
-  const [step, setStep] = useState(1);
+  const { user, workspace, region, getToken } = useApp();
 
-  const [contentType, setContentType] = useState<'movie' | 'tv' | 'anime' | 'any'>('any');
-  const [industries, setIndustries] = useState<string[]>(
-    workspace.preferences.preferredIndustries.length ? workspace.preferences.preferredIndustries : []
-  );
-  const [genres, setGenres] = useState<string[]>(
-    workspace.preferences.favoriteGenres.length ? workspace.preferences.favoriteGenres : []
-  );
-  const [moods, setMoods] = useState<string[]>([]);
-
+  // Hard Filters (strictly enforced — default cleanly to Any / no hidden floors)
+  const [contentType, setContentType] = useState<'any' | 'movie' | 'tv' | 'anime' | 'documentary'>('any');
+  const [regions, setRegions] = useState<MediaRegion[]>([]);
   const [language, setLanguage] = useState('any');
-  const [dubbingPreference, setDubbingPreference] = useState(
-    workspace.preferences.dubbingPreference || 'any'
-  );
-  const [minRating, setMinRating] = useState<number>(workspace.preferences.minRating || 6.5);
-  const [releasePeriod, setReleasePeriod] = useState<
-    'any' | 'classic' | '2000s' | '2010s' | 'recent' | 'upcoming'
-  >('any');
-  const [maxDuration, setMaxDuration] = useState<string>('');
+  const [minRating, setMinRating] = useState<number | null>(null);
+  const [releasePeriod, setReleasePeriod] = useState<'any' | 'classic' | '2000s' | '2010s' | 'recent' | 'upcoming'>('any');
+  const [maxDuration, setMaxDuration] = useState<number | null>(null);
   const [preferredStreamingService, setPreferredStreamingService] = useState('any');
-  const [excludeWatched, setExcludeWatched] = useState(workspace.preferences.excludeWatched);
+  const [excludeWatched, setExcludeWatched] = useState(true);
 
-  const [loading, setLoading] = useState(false);
+  // Soft Preferences (shape ranking & match percentage)
+  const [genres, setGenres] = useState<string[]>([]);
+  const [moods, setMoods] = useState<string[]>([]);
+  const [dubbingPreference, setDubbingPreference] = useState('any');
+
   const [results, setResults] = useState<RecommendedMediaItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [meta, setMeta] = useState<RecommendationMeta | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const toggleMulti = (arr: string[], val: string, setter: (v: string[]) => void) => {
-    if (val === 'No preference') {
-      setter(['No preference']);
-      return;
-    }
-    const cleaned = arr.filter((x) => x !== 'No preference');
-    setter(cleaned.includes(val) ? cleaned.filter((x) => x !== val) : [...cleaned, val]);
-  };
+  const toggleRegion = (reg: MediaRegion) =>
+    setRegions((prev) => (prev.includes(reg) ? prev.filter((r) => r !== reg) : [...prev, reg]));
+  const toggleGenre = (g: string) =>
+    setGenres((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
+  const toggleMood = (m: string) =>
+    setMoods((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
 
-  const generateRecommendations = async () => {
-    setStep(6);
-    setLoading(true);
-    setError(null);
-    try {
-      const token = await getToken();
-      const normalizedIndustries = industries.map((ind) =>
-        ind === 'Other international' ? 'International' : ind
-      );
-      const res = await fetch('/api/recommendations', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          contentType,
-          industries: normalizedIndustries,
-          genres: genres.filter((g) => g !== 'Others'),
-          moods,
-          language,
-          dubbingPreference,
-          minRating,
-          releasePeriod,
-          maxDuration: maxDuration ? Number(maxDuration) : undefined,
-          preferredStreamingService,
+  const runRecommendations = useCallback(
+    async (override?: {
+      contentType?: 'any' | 'movie' | 'tv' | 'anime' | 'documentary';
+      regions?: MediaRegion[];
+      genres?: string[];
+      moods?: string[];
+      language?: string;
+      dubbingPreference?: string;
+      minRating?: number | null;
+      releasePeriod?: 'any' | 'classic' | '2000s' | '2010s' | 'recent' | 'upcoming';
+      maxDuration?: number | null;
+      preferredStreamingService?: string;
+      excludeWatched?: boolean;
+    }) => {
+      setLoading(true);
+      try {
+        const token = await getToken();
+        const body: Record<string, unknown> = {
+          contentType: override?.contentType ?? contentType,
+          industries: [],
+          regions: override?.regions ?? regions,
+          genres: override?.genres ?? genres,
+          moods: override?.moods ?? moods,
+          language: override?.language ?? language,
+          dubbingPreference: override?.dubbingPreference ?? dubbingPreference,
+          minRating: override !== undefined && 'minRating' in override ? override.minRating : minRating,
+          releasePeriod: override?.releasePeriod ?? releasePeriod,
+          maxDuration: override !== undefined && 'maxDuration' in override ? override.maxDuration : maxDuration,
+          preferredStreamingService: override?.preferredStreamingService ?? preferredStreamingService,
           region,
-          excludeWatched,
+          excludeWatched: override?.excludeWatched ?? excludeWatched,
           watchedKeys: workspace.watchHistory.map((h) => h.mediaKey),
-        }),
-      });
-      if (!res.ok) throw new Error('Unable to generate recommendations');
-      const data = await res.json();
-      setResults(data.recommendations || []);
-    } catch (err: any) {
-      setError(err.message || 'Failed to run recommendation engine.');
-    } finally {
-      setLoading(false);
-    }
-  };
+        };
 
+        // For guest users, forward validated local taste signals so personalization works immediately
+        if (!user) {
+          body.guestRatedItems = workspace.ratings.map((r) => ({
+            mediaKey: r.mediaKey,
+            score: r.score,
+            genres: r.tasteSnapshot?.genres || [],
+            industry: r.tasteSnapshot?.industry || '',
+            region: r.tasteSnapshot?.region,
+            medium: r.tasteSnapshot?.medium,
+            format: r.tasteSnapshot?.format,
+            originalLanguage: r.tasteSnapshot?.originalLanguage ?? null,
+            creators: r.tasteSnapshot?.creators,
+            director: r.tasteSnapshot?.director ?? null,
+            moods: r.tasteSnapshot?.moods,
+          }));
+          body.guestFavouriteSnapshots = workspace.favourites
+            .map((f) => f.tasteSnapshot)
+            .filter(Boolean);
+          body.guestWatchedSnapshots = workspace.watchHistory
+            .map((h) => h.tasteSnapshot)
+            .filter(Boolean);
+          body.guestWatchlistSnapshots = workspace.watchlist
+            .map((w) => w.tasteSnapshot)
+            .filter(Boolean);
+          body.guestFeedback = workspace.feedback.map((fb) => ({
+            mediaKey: fb.mediaKey,
+            sentiment: fb.sentiment,
+            snapshot: fb.snapshot || null,
+          }));
+        }
+
+        const res = await fetch('/api/recommendations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error('Recommendation request failed');
+        const data = await res.json();
+        setResults(data.recommendations || []);
+        setMeta(data.meta || null);
+      } catch {
+        setResults([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      contentType,
+      regions,
+      genres,
+      moods,
+      language,
+      dubbingPreference,
+      minRating,
+      releasePeriod,
+      maxDuration,
+      preferredStreamingService,
+      region,
+      excludeWatched,
+      user,
+      workspace.watchHistory,
+      workspace.ratings,
+      workspace.favourites,
+      workspace.watchlist,
+      workspace.feedback,
+      getToken,
+    ]
+  );
+
+  useEffect(() => {
+    runRecommendations();
+  }, [runRecommendations]);
+
+  // Complete reset covering EVERY single control — no hidden defaults left behind
   const resetWizard = () => {
-    setStep(1);
     setContentType('any');
-    setIndustries([]);
+    setRegions([]);
     setGenres([]);
     setMoods([]);
-    setResults([]);
-    setError(null);
+    setLanguage('any');
+    setDubbingPreference('any');
+    setMinRating(null);
+    setReleasePeriod('any');
+    setMaxDuration(null);
+    setPreferredStreamingService('any');
+    setExcludeWatched(true);
+    runRecommendations({
+      contentType: 'any',
+      regions: [],
+      genres: [],
+      moods: [],
+      language: 'any',
+      dubbingPreference: 'any',
+      minRating: null,
+      releasePeriod: 'any',
+      maxDuration: null,
+      preferredStreamingService: 'any',
+      excludeWatched: true,
+    });
   };
 
+  const localTasteSignals =
+    workspace.ratings.length +
+    workspace.favourites.length +
+    workspace.watchHistory.length +
+    workspace.feedback.length;
+
   return (
-    <div className="mx-auto max-w-[1180px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
+    <div className="mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-10 py-8 pb-16 space-y-8">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[rgba(232,238,228,0.10)] pb-6">
         <div>
-          <p className="text-xs font-medium text-orange-400 tabular-nums">
-            Step {step} of 6 · {STEP_LABELS[step - 1]}
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A3B9A4]">
+            <Sparkles className="h-3.5 w-3.5" />
+            Explainable Recommendations
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-            {STEP_TITLES[step - 1]}
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#F0F1E9]">
+            Recommendation Studio
           </h1>
+          <p className="mt-1 text-sm text-[#8B968D] max-w-2xl">
+            Hard filters strictly narrow what qualifies. Soft preferences and your viewing history shape how results are ranked.
+          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={resetWizard}
-          className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#111318] px-3 py-2 text-xs font-medium text-zinc-300 hover:border-orange-500/50 hover:text-white transition-colors"
-        >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          Start Over
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="rounded-lg border border-[rgba(232,238,228,0.10)] bg-[#222A24] px-3.5 py-2 text-xs text-[#B8C1B6]">
+            Taste profile:{' '}
+            <span className="font-mono font-semibold text-[#F0F1E9]">
+              {meta?.tasteSignalCount ?? localTasteSignals}
+            </span>{' '}
+            {(meta?.tasteSignalCount ?? localTasteSignals) === 1 ? 'signal' : 'signals'}
+          </div>
+          <button
+            type="button"
+            onClick={resetWizard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(232,238,228,0.14)] bg-[#222A24] px-3.5 py-2 text-xs font-medium text-[#B8C1B6] hover:bg-[#333E35] hover:text-[#F0F1E9] transition-colors"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset All
+          </button>
+        </div>
       </div>
 
-      {/* Interactive Step Index */}
-      <nav aria-label="Recommendation steps" className="mt-5 mb-4 grid grid-cols-6 gap-2">
-        {STEP_LABELS.map((label, index) => {
-          const n = index + 1;
-          const active = n === step;
-          const completed = n < step;
-          const canClick = n < 6 || results.length > 0;
-          return (
-            <button
-              key={label}
-              type="button"
-              disabled={!canClick}
-              onClick={() => {
-                if (n === 6 && results.length === 0) return;
-                setStep(n);
-              }}
-              className="group text-left disabled:cursor-default"
-            >
-              <div
-                className={`h-1 rounded-full transition-colors ${
-                  active
-                    ? 'bg-orange-500'
-                    : completed
-                    ? 'bg-orange-500/50'
-                    : 'bg-white/10'
-                }`}
-              />
-              <span
-                className={`mt-2 hidden sm:block text-[11px] font-medium truncate ${
-                  active ? 'text-white' : completed ? 'text-zinc-400 group-hover:text-zinc-200' : 'text-zinc-600'
-                }`}
+      {/* Two-Column Controls: Hard Filters vs Soft Preferences */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Hard Filters */}
+        <section className="lg:col-span-6 rounded-2xl border border-[rgba(232,238,228,0.10)] bg-[#222A24] p-5 sm:p-6 space-y-5">
+          <div className="flex items-center justify-between border-b border-[rgba(232,238,228,0.08)] pb-3">
+            <div>
+              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-[#F0F1E9]">
+                <Filter className="h-4 w-4 text-[#A3B9A4]" />
+                Hard Filters
+              </h2>
+              <p className="text-xs text-[#8B968D]">Strictly enforced — titles missing required metadata are excluded.</p>
+            </div>
+          </div>
+
+          {/* Content Type */}
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8B968D] mb-2">
+              Content Format
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {CONTENT_TYPES.map((ct) => (
+                <button
+                  key={ct.id}
+                  type="button"
+                  onClick={() => setContentType(ct.id)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    contentType === ct.id
+                      ? 'border-[#A3B9A4] bg-[#A3B9A4]/18 text-[#F0F1E9]'
+                      : 'border-[rgba(232,238,228,0.10)] bg-[#171D19]/60 text-[#B8C1B6] hover:bg-[#333E35]'
+                  }`}
+                >
+                  {ct.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Regions */}
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8B968D] mb-2">
+              Regions &amp; Industries (leave empty for any)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {REGION_CHOICES.map((reg) => {
+                const active = regions.includes(reg.value);
+                return (
+                  <button
+                    key={reg.value}
+                    type="button"
+                    onClick={() => toggleRegion(reg.value)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#A3B9A4] bg-[#A3B9A4]/18 text-[#F0F1E9]'
+                        : 'border-[rgba(232,238,228,0.10)] bg-[#171D19]/60 text-[#B8C1B6] hover:bg-[#333E35]'
+                    }`}
+                  >
+                    {reg.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Strict Constraints Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Language
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
               >
-                {String(n).padStart(2, '0')}. {label}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {step < 6 && (
-        <div className="mb-7 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400 border-b border-white/[0.06] pb-3">
-          <span className="text-zinc-500">Current taste profile:</span>
-          <span className="text-zinc-200 font-medium capitalize">
-            {contentType === 'any' ? 'All formats' : contentType === 'tv' ? 'TV Series' : contentType}
-          </span>
-          {industries.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{industries.join(', ')}</span>
-            </>
-          )}
-          {genres.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{genres.join(', ')}</span>
-            </>
-          )}
-          {moods.length > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-orange-300">{moods.join(', ')}</span>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Step Content */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={`step-${step}`}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        >
-          {step === 1 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                {
-                  id: 'movie',
-                  title: 'Movie',
-                  desc: 'Feature films, modern classics, and cinema releases',
-                  Icon: Film,
-                },
-                {
-                  id: 'tv',
-                  title: 'TV Series',
-                  desc: 'Web series, K-dramas, and limited shows',
-                  Icon: Tv,
-                },
-                {
-                  id: 'anime',
-                  title: 'Anime',
-                  desc: 'Japanese anime series and animated films',
-                  Icon: Sparkles,
-                },
-                {
-                  id: 'any',
-                  title: 'Any Type',
-                  desc: 'Blend movies, series, documentaries, and anime',
-                  Icon: Check,
-                },
-              ].map((opt) => {
-                const selected = contentType === opt.id;
-                const Icon = opt.Icon;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setContentType(opt.id as any)}
-                    className={`flex flex-col justify-between rounded-lg border p-6 text-left transition-colors ${
-                      selected
-                        ? 'border-orange-500 bg-orange-500/10'
-                        : 'border-white/10 bg-[#111318] hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <Icon
-                        className={`h-5 w-5 ${selected ? 'text-orange-400' : 'text-zinc-400'}`}
-                        aria-hidden="true"
-                      />
-                      {selected && (
-                        <span className="text-[11px] font-medium text-orange-400">Selected</span>
-                      )}
-                    </div>
-                    <div className="mt-6">
-                      <p className="font-display text-lg font-semibold text-white">{opt.title}</p>
-                      <p className="mt-1.5 text-sm text-zinc-400 leading-relaxed">{opt.desc}</p>
-                    </div>
-                  </button>
-                );
-              })}
+                {LANGUAGE_CHOICES.map((l) => (
+                  <option key={l.code} value={l.code} className="bg-[#222A24]">
+                    {l.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
 
-          {step === 2 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {WIZARD_INDUSTRIES.map((ind) => {
-                const active = industries.includes(ind);
-                return (
-                  <button
-                    key={ind}
-                    type="button"
-                    onClick={() => toggleMulti(industries, ind, setIndustries)}
-                    className={`flex items-center justify-between rounded-lg border px-4 py-4 text-left text-sm font-medium transition-colors ${
-                      active
-                        ? 'border-orange-500 bg-orange-500/12 text-white'
-                        : 'border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25'
-                    }`}
-                  >
-                    <span>{ind}</span>
-                    {active && <Check className="h-4 w-4 text-orange-400 shrink-0" />}
-                  </button>
-                );
-              })}
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Min Rating
+              </label>
+              <select
+                value={minRating === null ? '' : String(minRating)}
+                onChange={(e) => setMinRating(e.target.value ? Number(e.target.value) : null)}
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
+              >
+                <option value="" className="bg-[#222A24]">No minimum</option>
+                <option value="6" className="bg-[#222A24]">6.0+</option>
+                <option value="7" className="bg-[#222A24]">7.0+</option>
+                <option value="7.5" className="bg-[#222A24]">7.5+</option>
+                <option value="8" className="bg-[#222A24]">8.0+</option>
+              </select>
             </div>
-          )}
 
-          {step === 3 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-              {WIZARD_GENRES.map((genre) => {
-                const active = genres.includes(genre);
-                return (
-                  <button
-                    key={genre}
-                    type="button"
-                    onClick={() => toggleMulti(genres, genre, setGenres)}
-                    className={`flex items-center justify-between rounded-lg border px-4 py-3.5 text-left text-sm font-medium transition-colors ${
-                      active
-                        ? 'border-orange-500 bg-orange-500/12 text-white'
-                        : 'border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25'
-                    }`}
-                  >
-                    <span>{genre}</span>
-                    {active && <Check className="h-3.5 w-3.5 text-orange-400 shrink-0" />}
-                  </button>
-                );
-              })}
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Release Era
+              </label>
+              <select
+                value={releasePeriod}
+                onChange={(e) =>
+                  setReleasePeriod(
+                    e.target.value as 'any' | 'classic' | '2000s' | '2010s' | 'recent' | 'upcoming'
+                  )
+                }
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
+              >
+                <option value="any" className="bg-[#222A24]">Any Era</option>
+                <option value="recent" className="bg-[#222A24]">Recent (2021+)</option>
+                <option value="2010s" className="bg-[#222A24]">2010s</option>
+                <option value="2000s" className="bg-[#222A24]">2000s</option>
+                <option value="classic" className="bg-[#222A24]">Classic (&lt;2000)</option>
+                <option value="upcoming" className="bg-[#222A24]">Upcoming</option>
+              </select>
             </div>
-          )}
 
-          {step === 4 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {WIZARD_MOODS.map((mood) => {
-                const active = moods.includes(mood.name);
-                return (
-                  <button
-                    key={mood.name}
-                    type="button"
-                    onClick={() => toggleMulti(moods, mood.name, setMoods)}
-                    className={`rounded-lg border p-4 text-left transition-colors ${
-                      active
-                        ? 'border-orange-500 bg-orange-500/12 text-white'
-                        : 'border-white/10 bg-[#111318] text-zinc-200 hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display text-base font-semibold">{mood.name}</span>
-                      {active && <Check className="h-4 w-4 text-orange-400" />}
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-400">{mood.hint}</p>
-                  </button>
-                );
-              })}
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Max Runtime
+              </label>
+              <select
+                value={maxDuration === null ? '' : String(maxDuration)}
+                onChange={(e) => setMaxDuration(e.target.value ? Number(e.target.value) : null)}
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
+              >
+                <option value="" className="bg-[#222A24]">No limit</option>
+                <option value="45" className="bg-[#222A24]">≤ 45 min</option>
+                <option value="90" className="bg-[#222A24]">≤ 90 min</option>
+                <option value="120" className="bg-[#222A24]">≤ 120 min</option>
+                <option value="160" className="bg-[#222A24]">≤ 160 min</option>
+              </select>
             </div>
-          )}
 
-          {step === 5 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 rounded-lg border border-white/10 bg-[#111318] p-6">
-              <div>
-                <label htmlFor="wiz-lang" className="block text-xs font-medium text-zinc-300 mb-2">
-                  Original Language
-                </label>
-                <select
-                  id="wiz-lang"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="h-10 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
-                >
-                  <option value="any">Any language</option>
-                  <option value="en">English</option>
-                  <option value="hi">Hindi</option>
-                  <option value="ko">Korean</option>
-                  <option value="ja">Japanese</option>
-                  <option value="ta">Tamil</option>
-                  <option value="te">Telugu</option>
-                  <option value="ml">Malayalam</option>
-                  <option value="zh">Mandarin</option>
-                </select>
-              </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Streaming Service
+              </label>
+              <select
+                value={preferredStreamingService}
+                onChange={(e) => setPreferredStreamingService(e.target.value)}
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
+              >
+                {STREAMING_CHOICES.map((s) => (
+                  <option key={s.value} value={s.value} className="bg-[#222A24]">
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label htmlFor="wiz-dub" className="block text-xs font-medium text-zinc-300 mb-2">
-                  Dubbing Preference
-                </label>
-                <select
-                  id="wiz-dub"
-                  value={dubbingPreference}
-                  onChange={(e) => setDubbingPreference(e.target.value)}
-                  className="h-10 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
-                >
-                  <option value="any">Subtitles or any audio</option>
-                  <option value="English">Dubbed in English</option>
-                  <option value="Hindi">Dubbed in Hindi</option>
-                  <option value="Tamil">Dubbed in Tamil</option>
-                  <option value="Telugu">Dubbed in Telugu</option>
-                </select>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="wiz-rating" className="text-xs font-medium text-zinc-300">
-                    Minimum Rating
-                  </label>
-                  <span className="font-mono text-xs text-orange-400 tabular-nums">
-                    {minRating.toFixed(1)}+
-                  </span>
-                </div>
-                <input
-                  id="wiz-rating"
-                  type="range"
-                  min={0}
-                  max={9}
-                  step={0.5}
-                  value={minRating}
-                  onChange={(e) => setMinRating(Number(e.target.value))}
-                  className="w-full accent-orange-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="wiz-era" className="block text-xs font-medium text-zinc-300 mb-2">
-                  Release Period
-                </label>
-                <select
-                  id="wiz-era"
-                  value={releasePeriod}
-                  onChange={(e) => setReleasePeriod(e.target.value as any)}
-                  className="h-10 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
-                >
-                  <option value="any">Any era</option>
-                  <option value="recent">Recent (2021 – Present)</option>
-                  <option value="2010s">2010s</option>
-                  <option value="2000s">2000s</option>
-                  <option value="classic">Pre-2000 Classics</option>
-                  <option value="upcoming">Upcoming Releases</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="wiz-dur" className="block text-xs font-medium text-zinc-300 mb-2">
-                  Maximum Duration
-                </label>
-                <select
-                  id="wiz-dur"
-                  value={maxDuration}
-                  onChange={(e) => setMaxDuration(e.target.value)}
-                  className="h-10 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
-                >
-                  <option value="">No runtime limit</option>
-                  <option value="90">Under 90 minutes</option>
-                  <option value="120">Under 2 hours</option>
-                  <option value="150">Under 2.5 hours</option>
-                  <option value="190">Under 3 hours</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="wiz-stream" className="block text-xs font-medium text-zinc-300 mb-2">
-                  Preferred Streaming Service
-                </label>
-                <select
-                  id="wiz-stream"
-                  value={preferredStreamingService}
-                  onChange={(e) => setPreferredStreamingService(e.target.value)}
-                  className="h-10 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
-                >
-                  <option value="any">Any availability</option>
-                  <option value="Netflix">Netflix</option>
-                  <option value="Amazon Prime Video">Amazon Prime Video</option>
-                  <option value="JioHotstar">JioHotstar</option>
-                  <option value="Sony LIV">Sony LIV</option>
-                  <option value="ZEE5">ZEE5</option>
-                </select>
-              </div>
-
-              <label className="sm:col-span-2 flex items-center gap-2.5 text-sm text-zinc-200 pt-2 border-t border-white/[0.07]">
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 text-xs text-[#B8C1B6] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={excludeWatched}
                   onChange={(e) => setExcludeWatched(e.target.checked)}
-                  className="h-4 w-4 rounded accent-orange-500"
+                  className="accent-[#A3B9A4]"
                 />
-                Exclude titles I have already marked as watched
+                Hide watched
               </label>
             </div>
-          )}
+          </div>
+        </section>
 
-          {step === 6 && (
-            <div>
-              {loading ? (
-                <PosterGridSkeleton count={8} />
-              ) : error ? (
-                <div className="rounded-lg border border-white/10 bg-[#111318] p-10 text-center text-sm text-zinc-300">
-                  {error}
-                </div>
-              ) : results.length === 0 ? (
-                <div className="rounded-lg border border-white/10 bg-[#111318] p-10 text-center">
-                  <p className="font-display text-lg font-semibold text-white">
-                    No exact matches found for this strict combination
-                  </p>
-                  <p className="mt-1 text-sm text-zinc-400">
-                    Try relaxing the minimum rating or runtime constraint.
-                  </p>
+        {/* Soft Preferences */}
+        <section className="lg:col-span-6 rounded-2xl border border-[rgba(232,238,228,0.10)] bg-[#222A24] p-5 sm:p-6 space-y-5">
+          <div className="border-b border-[rgba(232,238,228,0.08)] pb-3">
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-[#F0F1E9]">
+              <Sliders className="h-4 w-4 text-[#C6AD7C]" />
+              Soft Ranking Preferences
+            </h2>
+            <p className="text-xs text-[#8B968D]">
+              Weighted alongside your ratings, favourites, and More/Less feedback to compute match scores.
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8B968D] mb-2">
+              Preferred Genres
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {GENRE_CHOICES.map((g) => {
+                const active = genres.includes(g);
+                return (
                   <button
+                    key={g}
                     type="button"
-                    onClick={() => setStep(5)}
-                    className="mt-4 rounded-md bg-orange-500 px-4 py-2 text-xs font-semibold text-zinc-950"
+                    onClick={() => toggleGenre(g)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#C6AD7C] bg-[#C6AD7C]/18 text-[#F0F1E9]'
+                        : 'border-[rgba(232,238,228,0.10)] bg-[#171D19]/60 text-[#B8C1B6] hover:bg-[#333E35]'
+                    }`}
                   >
-                    Adjust Preferences
+                    {g}
                   </button>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  {/* Applied Taste Summary */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4 text-xs text-zinc-400">
-                    <p className="tabular-nums">
-                      Showing <span className="text-zinc-100 font-medium">{results.length}</span> tailored recommendations
-                      {industries.length > 0 ? ` · ${industries.join(', ')}` : ''}
-                      {genres.length > 0 ? ` · ${genres.join(', ')}` : ''}
-                      {moods.length > 0 ? ` · ${moods.join(', ')}` : ''}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStep(2)}
-                      className="text-orange-400 hover:text-orange-300 font-medium"
-                    >
-                      Adjust criteria
-                    </button>
-                  </div>
-
-                  {/* Editorial Recommendation Rows */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {results.map((rec, idx) => {
-                      const inWatchlist = workspace.watchlist.some(
-                        (w) => w.mediaKey === rec.item.key
-                      );
-                      return (
-                        <article
-                          key={rec.item.key}
-                          className="group flex gap-4 rounded-lg border border-white/[0.08] bg-[#111318] p-4 hover:border-white/25 transition-colors"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onSelectMedia(rec.item.key)}
-                            className="h-36 w-24 shrink-0 overflow-hidden rounded border border-white/10 bg-[#171A21]"
-                          >
-                            <PosterImage
-                              src={rec.item.posterUrl}
-                              alt={rec.item.title}
-                              titleFallback={rec.item.title}
-                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            />
-                          </button>
-
-                          <div className="flex min-w-0 flex-1 flex-col justify-between">
-                            <div>
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="font-mono text-[11px] font-medium text-orange-400 tabular-nums">
-                                  #{String(idx + 1).padStart(2, '0')} · {Math.round(rec.matchScore)}% Match
-                                </span>
-                                {rec.item.rating !== null && (
-                                  <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-zinc-200 tabular-nums shrink-0">
-                                    <Star className="h-3 w-3 fill-orange-400 text-orange-400" aria-hidden="true" />
-                                    {rec.item.rating.toFixed(1)}
-                                  </span>
-                                )}
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => onSelectMedia(rec.item.key)}
-                                className="mt-1 text-left font-display text-lg font-semibold text-white hover:text-orange-400 transition-colors line-clamp-1"
-                              >
-                                {rec.item.title}
-                              </button>
-
-                              <p className="mt-0.5 text-xs text-zinc-400 tabular-nums">
-                                {rec.item.releaseYear || 'TBA'} · {rec.item.subCategory} · {rec.item.industry}
-                              </p>
-
-                              {rec.reasons.length > 0 && (
-                                <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 line-clamp-2">
-                                  {rec.reasons.join(' · ')}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="mt-3 flex items-center gap-3 pt-2 border-t border-white/[0.06]">
-                              <button
-                                type="button"
-                                onClick={() => onSelectMedia(rec.item.key)}
-                                className="text-xs font-semibold text-orange-400 hover:text-orange-300"
-                              >
-                                Explore Title
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  inWatchlist
-                                    ? removeFromWatchlist(rec.item.key)
-                                    : addToWatchlist(rec.item)
-                                }
-                                className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white"
-                              >
-                                {inWatchlist ? (
-                                  <Check className="h-3.5 w-3.5 text-orange-400" />
-                                ) : (
-                                  <Bookmark className="h-3.5 w-3.5" />
-                                )}
-                                {inWatchlist ? 'In Watchlist' : 'Watchlist'}
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
-          )}
-        </motion.div>
-      </AnimatePresence>
+          </div>
 
-      {/* Wizard Navigation Controls */}
-      <div className="mt-8 flex items-center justify-between border-t border-white/[0.08] pt-6">
-        <button
-          type="button"
-          disabled={step <= 1}
-          onClick={() => setStep((s) => Math.max(1, s - 1))}
-          className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-[#111318] px-4 py-2.5 text-sm font-medium text-zinc-200 disabled:opacity-40 hover:border-white/25 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back
-        </button>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8B968D] mb-2">
+              Mood &amp; Tone
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {MOOD_CHOICES.map((m) => {
+                const active = moods.includes(m);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => toggleMood(m)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#A3B9A4] bg-[#A3B9A4]/18 text-[#F0F1E9]'
+                        : 'border-[rgba(232,238,228,0.10)] bg-[#171D19]/60 text-[#B8C1B6] hover:bg-[#333E35]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        {step < 5 ? (
-          <button
-            type="button"
-            onClick={() => setStep((s) => s + 1)}
-            className="inline-flex items-center gap-2 rounded-md bg-orange-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-orange-400 transition-colors"
-          >
-            Continue
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : step === 5 ? (
-          <button
-            type="button"
-            onClick={generateRecommendations}
-            className="inline-flex items-center gap-2 rounded-md bg-orange-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-orange-400 transition-colors"
-          >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Generate Recommendations
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setStep(2)}
-            className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-[#111318] px-4 py-2.5 text-sm font-medium text-zinc-200 hover:border-orange-500/50 transition-colors"
-          >
-            Refine Selections
-          </button>
-        )}
+          <div className="flex flex-wrap items-end justify-between gap-4 pt-1">
+            <div className="w-44">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8B968D] mb-1.5">
+                Dubbing Preference
+              </label>
+              <select
+                value={dubbingPreference}
+                onChange={(e) => setDubbingPreference(e.target.value)}
+                className="w-full rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#171D19] px-2.5 py-2 text-xs text-[#F0F1E9] focus:border-[#A3B9A4] focus:outline-none"
+              >
+                <option value="any" className="bg-[#222A24]">No preference</option>
+                <option value="Hindi" className="bg-[#222A24]">Hindi Dubbed</option>
+                <option value="English" className="bg-[#222A24]">English Dubbed</option>
+                <option value="Tamil" className="bg-[#222A24]">Tamil Dubbed</option>
+                <option value="Telugu" className="bg-[#222A24]">Telugu Dubbed</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => runRecommendations()}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#A3B9A4] px-5 py-2.5 text-xs font-semibold text-[#171D19] hover:bg-[#B6CDB6] transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Refresh Recommendations
+            </button>
+          </div>
+        </section>
       </div>
+
+      {/* Results Header */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A3B9A4]">
+              {meta?.coldStart ? 'Cold-Start Discovery' : 'Personalized Ranking'}
+            </p>
+            <h2 className="mt-1 font-display text-xl sm:text-2xl font-semibold text-[#F0F1E9]">
+              {meta?.coldStart
+                ? 'Popular & Acclaimed Titles'
+                : `Tailored Picks (${results.length})`}
+            </h2>
+            <p className="mt-1 text-xs text-[#8B968D]">
+              {meta?.coldStart
+                ? 'No genres, moods, regions, or personal taste history active yet—showing acclaimed titles honestly without fabricated match percentages.'
+                : 'Scores reflect active preference and taste-history alignment (0–100%), with franchise diversity capping.'}
+            </p>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <MediaCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : results.length === 0 ? (
+          <div className="rounded-2xl border border-[rgba(232,238,228,0.10)] bg-[#222A24] p-12 text-center">
+            <p className="font-display text-lg font-semibold text-[#F0F1E9]">
+              No titles pass every hard filter
+            </p>
+            <p className="mt-2 text-sm text-[#8B968D]">
+              Because hard constraints are enforced strictly (including excluding titles with unknown ratings or runtimes), try relaxing one filter.
+            </p>
+            <button
+              type="button"
+              onClick={resetWizard}
+              className="mt-5 rounded-lg bg-[#A3B9A4] px-4 py-2 text-xs font-semibold text-[#171D19] hover:bg-[#B6CDB6]"
+            >
+              Reset All Controls
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            {results.map((rec) => (
+              <MediaCard
+                key={rec.item.key}
+                item={rec.item}
+                onSelect={onSelectMedia}
+                matchScore={rec.matchScore}
+                reason={rec.reasons[0]}
+                showFeedbackControls
+              />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

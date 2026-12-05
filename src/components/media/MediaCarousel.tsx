@@ -1,122 +1,86 @@
-import React, { useRef } from 'react';
-import { motion } from 'motion/react';
+import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { MediaItem } from '../../types/media';
-import { MediaCard, MediaCardVariant } from '../cards/MediaCard';
+import type { MediaItem } from '../../types/media';
+import { MediaCard } from '../cards/MediaCard';
 import { SectionHeader } from '../ui/SectionHeader';
 
 interface MediaCarouselProps {
-  id?: string;
   title: string;
   subtitle?: string;
-  eyebrow?: string;
+  kicker?: string;
   items: MediaItem[];
-  variant?: MediaCardVariant;
+  onSelect: (key: string) => void;
+  actionLabel?: string;
+  onAction?: () => void;
   ranked?: boolean;
-  onSelectMedia: (key: string) => void;
-  onExploreMore?: () => void;
 }
 
 export function MediaCarousel({
-  id,
   title,
   subtitle,
-  eyebrow,
+  kicker,
   items,
-  variant = 'poster',
+  onSelect,
+  actionLabel,
+  onAction,
   ranked = false,
-  onSelectMedia,
-  onExploreMore,
 }: MediaCarouselProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
 
   if (!items || items.length === 0) return null;
 
-  const scrollBy = (dir: -1 | 1) => {
-    if (!scrollRef.current) return;
-    const delta = scrollRef.current.clientWidth * 0.8;
-    scrollRef.current.scrollBy({ left: dir * delta, behavior: 'smooth' });
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      scrollBy(1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      scrollBy(-1);
-    }
+  const scrollByAmount = (dir: -1 | 1) => {
+    const el = railRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * Math.max(320, el.clientWidth * 0.78), behavior: 'smooth' });
   };
 
   return (
-    <motion.section
-      id={id}
-      initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.08 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className="py-7 border-t border-white/[0.07] first:border-t-0"
-    >
-      <SectionHeader
-        eyebrow={eyebrow}
-        title={title}
-        subtitle={subtitle}
-        actionLabel={onExploreMore ? 'View all' : undefined}
-        onAction={onExploreMore}
-        rightSlot={
-          <div className="hidden sm:flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => scrollBy(-1)}
-              aria-label={`Scroll ${title} left`}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white transition-colors"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollBy(1)}
-              aria-label={`Scroll ${title} right`}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white transition-colors"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        }
-      />
-
-      <div className="relative">
-        <div
-          ref={scrollRef}
-          tabIndex={0}
-          role="region"
-          aria-label={`${title} carousel`}
-          onKeyDown={handleKeyDown}
-          className="no-scrollbar flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory focus-visible:outline-none"
-        >
-          {items.map((item, idx) => (
-            <div
-              key={item.key}
-              className={
-                variant === 'landscape'
-                  ? 'w-[260px] sm:w-[300px] lg:w-[320px] shrink-0 snap-start'
-                  : 'w-[152px] sm:w-[178px] lg:w-[192px] shrink-0 snap-start'
-              }
-            >
-              <MediaCard
-                item={item}
-                variant={variant}
-                rank={ranked ? idx + 1 : undefined}
-                onSelect={onSelectMedia}
-              />
-            </div>
-          ))}
+    <section className="relative">
+      <div className="flex items-end justify-between gap-4">
+        <div className="flex-1 min-w-0">
+          <SectionHeader
+            title={title}
+            subtitle={subtitle}
+            kicker={kicker}
+            actionLabel={actionLabel}
+            onAction={onAction}
+          />
         </div>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 hidden lg:block w-12 bg-gradient-to-l from-[#090A0D] to-transparent"
-        />
+        <div className="hidden md:flex items-center gap-1.5 mb-5">
+          <button
+            type="button"
+            onClick={() => scrollByAmount(-1)}
+            aria-label={`Scroll ${title} left`}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#222A24] text-[#B8C1B6] hover:bg-[#333E35] hover:text-[#F0F1E9] transition-colors"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByAmount(1)}
+            aria-label={`Scroll ${title} right`}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[rgba(232,238,228,0.12)] bg-[#222A24] text-[#B8C1B6] hover:bg-[#333E35] hover:text-[#F0F1E9] transition-colors"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-    </motion.section>
+
+      <div
+        ref={railRef}
+        className="no-scrollbar flex gap-4 overflow-x-auto pb-2 scroll-smooth"
+      >
+        {items.map((item, idx) => (
+          <MediaCard
+            key={item.key}
+            item={item}
+            onSelect={onSelect}
+            compact
+            rankIndex={ranked ? idx + 1 : undefined}
+          />
+        ))}
+      </div>
+    </section>
   );
 }

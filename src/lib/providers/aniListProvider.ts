@@ -1,4 +1,16 @@
-import type { CastMember, MediaItem, RelatedMediaRef, TrailerInfo } from '../../types/media.ts';
+import type {
+  AnimeCharacterEntry,
+  MediaItem,
+  RelatedMediaRef,
+  TrailerInfo,
+  VoiceActorEntry,
+} from '../../types/media.ts';
+import {
+  classifyTitle,
+  getLanguageDisplayName,
+  mapAniListFormat,
+  normalizeCountryCodes,
+} from '../classification.ts';
 import { fetchWithRetry, getCached, setCached } from './cache.ts';
 import { buildSafeTrailer } from './trailerProvider.ts';
 
@@ -14,6 +26,7 @@ const ANIME_CARD_FIELDS = `
   }
   format
   status
+  countryOfOrigin
   description(asHtml: false)
   season
   seasonYear
@@ -42,7 +55,11 @@ const ANIME_CARD_FIELDS = `
   }
 `;
 
-async function queryAniList<T>(query: string, variables: Record<string, unknown>, cacheKey: string): Promise<T | null> {
+async function queryAniList<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  cacheKey: string
+): Promise<T | null> {
   const cached = getCached<T>(cacheKey);
   if (cached) return cached;
 
@@ -91,18 +108,38 @@ function deriveAnimeMoods(genres: string[]): string[] {
   return Array.from(moods);
 }
 
-function normalizeAniListMedia(raw: any): MediaItem {
-  const isMovie = raw.format === 'MOVIE';
+function languageFromOriginCountry(country: string | null): string | null {
+  if (!country) return null;
+  const upper = country.toUpperCase();
+  if (upper === 'JP') return 'ja';
+  if (upper === 'CN' || upper === 'TW' || upper === 'HK') return 'zh';
+  if (upper === 'KR') return 'ko';
+  return null;
+}
+
+export function normalizeAniListMedia(raw: any): MediaItem {
+  const countries = normalizeCountryCodes(raw.countryOfOrigin ? [raw.countryOfOrigin] : []);
+  const originalLanguage = languageFromOriginCountry(countries[0] || null);
+  const genres: string[] = Array.isArray(raw.genres) ? raw.genres.filter(Boolean) : [];
+
+  const classification = classifyTitle({
+    source: 'anilist',
+    rawFormat: raw.format,
+    originalLanguage,
+    countries,
+    genres,
+  });
+
+  const isFilm = classification.format === 'film';
   const title = raw.title?.english || raw.title?.romaji || raw.title?.native || 'Untitled Anime';
   const originalTitle = raw.title?.native || raw.title?.romaji || title;
-  const genres: string[] = raw.genres || [];
   const startYear = raw.seasonYear || raw.startDate?.year || null;
   const releaseDate =
     raw.startDate?.year && raw.startDate?.month && raw.startDate?.day
       ? `${raw.startDate.year}-${String(raw.startDate.month).padStart(2, '0')}-${String(raw.startDate.day).padStart(2, '0')}`
       : startYear
-      ? `${startYear}-01-01`
-      : null;
+        ? `${startYear}-01-01`
+        : null;
 
   const trailer = raw.trailer
     ? buildSafeTrailer({
@@ -116,65 +153,114 @@ function normalizeAniListMedia(raw: any): MediaItem {
 
   const trailers: TrailerInfo[] = trailer ? [trailer] : [];
 
-  const studios: string[] = (raw.studios?.nodes || []).map((s: any) => s.name);
+  const studios: string[] = (raw.studios?.nodes || []).map((s: any) => s.name).filter(Boolean);
   const tags: string[] = (raw.tags || [])
     .filter((t: any) => (t.rank || 0) >= 60)
     .slice(0, 8)
-    .map((t: any) => t.name);
+    .map((t: any) => t.name)
+    .filter(Boolean);
 
-  const cast: CastMember[] = (raw.characters?.edges || []).map((edge: any) => {
-    const va = edge.voiceActors?.[0];
-    return {
-      id: String(edge.node?.id || Math.random()),
-      name: va?.name?.full || edge.node?.name?.full || 'Character',
-      character: edge.node?.name?.full || 'Character',
-      role: edge.role,
-      imageUrl: edge.node?.image?.medium || undefined,
-      voiceActor: va
-        ? {
-            name: va.name?.full || 'Voice Actor',
-            language: 'Japanese',
-            imageUrl: va.image?.medium || undefined,
-          }
-        : undefined,
-    };
-  });
+  // Separate, faithful Anime Characters & Voice Actors model (never swap VA name into character name)
+  const characters: AnimeCharacterEntry[] = (raw.characters?.edges || [])
+    .filter((edge: any) => Boolean(edge?.node))
+    .map((edge: any, idx: number) => {
+      const charName =
+        edge.node?.name?.full || edge.node?.name?.native || 'Unknown Character';
+      const seenVa = new Set<string>();
+      const voiceActors: VoiceActorEntry[] = [];
+      for (let vIdx = 0; vIdx < (edge.voiceActors || []).length; vIdx++) {
+        const va = edge.voiceActors[vIdx];
+        if (!va?.name?.full) continue;
+        const lang = va.languageV2 || va.language || 'Unknown';
+        const dedupeKey = `${va.id ?? va.name.full}-${lang}`;
+        if (seenVa.has(dedupeKey)) continue;
+        seenVa.add(dedupeKey);
+        voiceActors.push({
+          id: String(va.id ?? `al-va-${raw.id}-${idx}-${vIdx}`),
+          name: va.name.full,
+          language: lang,
+          imageUrl: va.image?.medium || undefined,
+        });
+      }
+
+      return {
+        id: String(edge.node?.id ?? edge.id ?? `al-char-${raw.id}-${idx}`),
+        name: charName,
+        nativeName: edge.node?.name?.native || undefined,
+        role: edge.role || 'SUPPORTING',
+        imageUrl: edge.node?.image?.large || edge.node?.image?.medium || undefined,
+        voiceActors,
+      };
+    });
 
   const creators: string[] = (raw.staff?.edges || [])
     .filter((e: any) => /director|creator|original/i.test(e.role || ''))
     .map((e: any) => e.node?.name?.full)
     .filter(Boolean);
 
+  const writers: string[] = (raw.staff?.edges || [])
+    .filter((e: any) => /script|series composition|screenplay|story/i.test(e.role || ''))
+    .map((e: any) => e.node?.name?.full)
+    .filter(Boolean);
+
   const relations: RelatedMediaRef[] = [];
+  const seenRelKeys = new Set<string>();
+
   for (const edge of raw.relations?.edges || []) {
-    if (edge.node?.type === 'ANIME') {
+    if (edge.node?.type === 'ANIME' && edge.node?.id) {
+      const key = `anilist:anime:${edge.node.id}`;
+      if (seenRelKeys.has(key)) continue;
+      seenRelKeys.add(key);
+      const relFormat = mapAniListFormat(edge.node.format);
       relations.push({
         relationType: edge.relationType || 'Related',
-        key: `anilist:anime:${edge.node.id}`,
+        key,
         title: edge.node.title?.english || edge.node.title?.romaji || 'Related Anime',
-        mediaType: edge.node.format === 'MOVIE' ? 'anime_movie' : 'anime',
+        mediaType: relFormat === 'film' ? 'anime_movie' : 'anime',
+        format: relFormat,
+        medium: 'anime',
         posterUrl: edge.node.coverImage?.large || '',
         releaseYear: edge.node.seasonYear || null,
-        rating: edge.node.averageScore ? Number((edge.node.averageScore / 10).toFixed(1)) : null,
+        rating:
+          typeof edge.node.averageScore === 'number'
+            ? Number((edge.node.averageScore / 10).toFixed(1))
+            : null,
         ratingSource: 'AniList',
       });
     }
   }
   for (const rec of raw.recommendations?.nodes || []) {
     const m = rec.mediaRecommendation;
-    if (m) {
+    if (m?.id) {
+      const key = `anilist:anime:${m.id}`;
+      if (seenRelKeys.has(key)) continue;
+      seenRelKeys.add(key);
+      const relFormat = mapAniListFormat(m.format);
       relations.push({
         relationType: 'Recommended Anime',
-        key: `anilist:anime:${m.id}`,
+        key,
         title: m.title?.english || m.title?.romaji || 'Recommended',
-        mediaType: m.format === 'MOVIE' ? 'anime_movie' : 'anime',
+        mediaType: relFormat === 'film' ? 'anime_movie' : 'anime',
+        format: relFormat,
+        medium: 'anime',
         posterUrl: m.coverImage?.large || '',
         releaseYear: m.seasonYear || null,
-        rating: m.averageScore ? Number((m.averageScore / 10).toFixed(1)) : null,
+        rating:
+          typeof m.averageScore === 'number'
+            ? Number((m.averageScore / 10).toFixed(1))
+            : null,
         ratingSource: 'AniList',
       });
     }
   }
+
+  const spokenLangName = getLanguageDisplayName(originalLanguage);
+  const seasonLabel =
+    raw.season && raw.seasonYear
+      ? `${raw.season.charAt(0)}${raw.season.slice(1).toLowerCase()} ${raw.seasonYear}`
+      : null;
+
+  const duration = typeof raw.duration === 'number' && raw.duration > 0 ? raw.duration : null;
 
   return {
     key: `anilist:anime:${raw.id}`,
@@ -186,36 +272,49 @@ function normalizeAniListMedia(raw: any): MediaItem {
     title,
     originalTitle,
     overview: stripHtmlTags(raw.description),
-    mediaType: isMovie ? 'anime_movie' : 'anime',
-    subCategory: isMovie ? 'Anime Film' : 'Anime Series',
-    industry: 'Japanese Anime',
-    industries: ['Japanese Anime', 'Japanese', 'Animation'],
+    format: classification.format,
+    medium: classification.medium,
+    region: classification.region,
+    classificationSource: classification.classificationSource,
+    mediaType: classification.mediaType,
+    subCategory: classification.subCategory,
+    industry: classification.industry,
+    industries: classification.industries,
     releaseDate,
     releaseYear: startYear,
-    runtimeMinutes: isMovie ? raw.duration || null : null,
-    episodeDuration: !isMovie ? raw.duration || 24 : null,
+    runtimeMinutes: isFilm ? duration : null,
+    episodeDuration: !isFilm ? duration : null,
     seasons: null,
-    episodes: raw.episodes || null,
+    episodes: typeof raw.episodes === 'number' ? raw.episodes : null,
+    isEpisodeCountVerified: typeof raw.episodes === 'number',
+    animeSeason: seasonLabel,
     genres,
     moods: deriveAnimeMoods(genres),
-    originalLanguage: 'ja',
-    spokenLanguages: ['Japanese'],
-    countries: ['JP'],
+    originalLanguage,
+    spokenLanguages: spokenLangName ? [spokenLangName] : [],
+    countries,
     posterUrl: raw.coverImage?.extraLarge || raw.coverImage?.large || '',
     backdropUrl: raw.bannerImage || raw.coverImage?.extraLarge || '',
-    rating: typeof raw.averageScore === 'number' ? Number((raw.averageScore / 10).toFixed(1)) : null,
-    ratingCount: raw.favourites || raw.popularity || 0,
+    rating:
+      typeof raw.averageScore === 'number' && raw.averageScore > 0
+        ? Number((raw.averageScore / 10).toFixed(1))
+        : null,
+    // AniList favourites/popularity are NOT rating vote counts; keep ratingCount honestly null
+    ratingCount: null,
     ratingSource: 'AniList',
-    popularity: raw.popularity || 0,
+    popularity: typeof raw.popularity === 'number' ? raw.popularity : null,
     status: raw.status || null,
     isUpcoming: raw.status === 'NOT_YET_RELEASED',
     dubbingAvailable: [],
     keywords: tags,
     director: creators[0] || null,
     creators: Array.from(new Set(creators)),
-    writers: [],
+    writers: Array.from(new Set(writers)),
+    producers: [],
     productionCompanies: studios,
-    cast,
+    // Live-action cast remains empty for anime; anime characters live in `characters`
+    cast: [],
+    characters,
     trailers,
     watchProviders: {},
     relations,
@@ -223,12 +322,17 @@ function normalizeAniListMedia(raw: any): MediaItem {
 }
 
 export async function fetchAniListHub(): Promise<{
+  trending: MediaItem[];
   popular: MediaItem[];
   topRated: MediaItem[];
   airing: MediaItem[];
   upcoming: MediaItem[];
   movies: MediaItem[];
   seasonal: MediaItem[];
+  tvShort: MediaItem[];
+  ova: MediaItem[];
+  ona: MediaItem[];
+  special: MediaItem[];
 }> {
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -236,10 +340,13 @@ export async function fetchAniListHub(): Promise<{
     month <= 3 ? 'WINTER' : month <= 6 ? 'SPRING' : month <= 9 ? 'SUMMER' : 'FALL';
   const currentYear = now.getFullYear();
 
-  const query = `
+  const coreQuery = `
     query ($season: MediaSeason, $seasonYear: Int) {
+      trending: Page(page: 1, perPage: 12) {
+        media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+      }
       popular: Page(page: 1, perPage: 12) {
-        media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+        media(type: ANIME, format: TV, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
       }
       topRated: Page(page: 1, perPage: 12) {
         media(type: ANIME, sort: SCORE_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
@@ -259,31 +366,56 @@ export async function fetchAniListHub(): Promise<{
     }
   `;
 
-  const data = await queryAniList<any>(
-    query,
-    { season: currentSeason, seasonYear: currentYear },
-    `anilist:hub:${currentSeason}:${currentYear}`
-  );
+  const formatsQuery = `
+    query {
+      tvShort: Page(page: 1, perPage: 10) {
+        media(type: ANIME, format: TV_SHORT, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+      }
+      ova: Page(page: 1, perPage: 10) {
+        media(type: ANIME, format: OVA, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+      }
+      ona: Page(page: 1, perPage: 10) {
+        media(type: ANIME, format: ONA, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+      }
+      special: Page(page: 1, perPage: 10) {
+        media(type: ANIME, format: SPECIAL, sort: POPULARITY_DESC, isAdult: false) { ${ANIME_CARD_FIELDS} }
+      }
+    }
+  `;
 
-  if (!data) {
-    return { popular: [], topRated: [], airing: [], upcoming: [], movies: [], seasonal: [] };
-  }
+  const [coreData, formatsData] = await Promise.all([
+    queryAniList<any>(
+      coreQuery,
+      { season: currentSeason, seasonYear: currentYear },
+      `anilist:hub:core:${currentSeason}:${currentYear}`
+    ),
+    queryAniList<any>(formatsQuery, {}, `anilist:hub:formats:v1`),
+  ]);
 
   return {
-    popular: (data.popular?.media || []).map(normalizeAniListMedia),
-    topRated: (data.topRated?.media || []).map(normalizeAniListMedia),
-    airing: (data.airing?.media || []).map(normalizeAniListMedia),
-    upcoming: (data.upcoming?.media || []).map(normalizeAniListMedia),
-    movies: (data.movies?.media || []).map(normalizeAniListMedia),
-    seasonal: (data.seasonal?.media || []).map(normalizeAniListMedia),
+    trending: (coreData?.trending?.media || []).map(normalizeAniListMedia),
+    popular: (coreData?.popular?.media || []).map(normalizeAniListMedia),
+    topRated: (coreData?.topRated?.media || []).map(normalizeAniListMedia),
+    airing: (coreData?.airing?.media || []).map(normalizeAniListMedia),
+    upcoming: (coreData?.upcoming?.media || []).map(normalizeAniListMedia),
+    movies: (coreData?.movies?.media || []).map(normalizeAniListMedia),
+    seasonal: (coreData?.seasonal?.media || []).map(normalizeAniListMedia),
+    tvShort: (formatsData?.tvShort?.media || []).map(normalizeAniListMedia),
+    ova: (formatsData?.ova?.media || []).map(normalizeAniListMedia),
+    ona: (formatsData?.ona?.media || []).map(normalizeAniListMedia),
+    special: (formatsData?.special?.media || []).map(normalizeAniListMedia),
   };
 }
 
-export async function searchAniList(search: string, genre?: string): Promise<MediaItem[]> {
+export async function searchAniList(
+  search: string,
+  genre?: string,
+  format?: string
+): Promise<MediaItem[]> {
   const query = `
-    query ($search: String, $genre: String) {
+    query ($search: String, $genre: String, $format: MediaFormat) {
       Page(page: 1, perPage: 18) {
-        media(type: ANIME, search: $search, genre: $genre, sort: POPULARITY_DESC, isAdult: false) {
+        media(type: ANIME, search: $search, genre: $genre, format: $format, sort: POPULARITY_DESC, isAdult: false) {
           ${ANIME_CARD_FIELDS}
         }
       }
@@ -292,8 +424,12 @@ export async function searchAniList(search: string, genre?: string): Promise<Med
 
   const data = await queryAniList<any>(
     query,
-    { search: search || undefined, genre: genre || undefined },
-    `anilist:search:${search}:${genre || ''}`
+    {
+      search: search || undefined,
+      genre: genre || undefined,
+      format: format || undefined,
+    },
+    `anilist:search:${search}:${genre || ''}:${format || ''}`
   );
   return (data?.Page?.media || []).map(normalizeAniListMedia);
 }
@@ -303,22 +439,24 @@ export async function fetchAniListDetails(id: number): Promise<MediaItem | null>
     query ($id: Int) {
       Media(id: $id, type: ANIME) {
         ${ANIME_CARD_FIELDS}
-        characters(sort: [ROLE, RELEVANCE], perPage: 16) {
+        characters(sort: [ROLE, RELEVANCE], perPage: 18) {
           edges {
+            id
             role
             node {
               id
-              name { full }
-              image { medium }
+              name { full native }
+              image { large medium }
             }
-            voiceActors(language: JAPANESE, sort: RELEVANCE) {
+            voiceActors(sort: [LANGUAGE, RELEVANCE]) {
               id
               name { full }
+              languageV2
               image { medium }
             }
           }
         }
-        staff(perPage: 10, sort: RELEVANCE) {
+        staff(perPage: 12, sort: RELEVANCE) {
           edges {
             role
             node { name { full } }
@@ -331,6 +469,7 @@ export async function fetchAniListDetails(id: number): Promise<MediaItem | null>
               id
               type
               format
+              countryOfOrigin
               seasonYear
               averageScore
               title { romaji english }
@@ -338,15 +477,23 @@ export async function fetchAniListDetails(id: number): Promise<MediaItem | null>
             }
           }
         }
-        recommendations(perPage: 10, sort: RATING_DESC) {
+        recommendations(perPage: 12, sort: RATING_DESC) {
           nodes {
             mediaRecommendation {
               id
               format
+              countryOfOrigin
               seasonYear
               averageScore
+              genres
               title { romaji english }
-              coverImage { large }
+              coverImage { extraLarge large }
+              bannerImage
+              description(asHtml: false)
+              episodes
+              duration
+              popularity
+              status
             }
           }
         }
@@ -354,7 +501,53 @@ export async function fetchAniListDetails(id: number): Promise<MediaItem | null>
     }
   `;
 
-  const data = await queryAniList<any>(query, { id }, `anilist:detail:${id}`);
+  const data = await queryAniList<any>(query, { id }, `anilist:detail:v2:${id}`);
   if (!data?.Media) return null;
   return normalizeAniListMedia(data.Media);
+}
+
+export async function fetchAniListRecommendations(id: number): Promise<MediaItem[]> {
+  const query = `
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        relations {
+          edges {
+            relationType
+            node {
+              type
+              ${ANIME_CARD_FIELDS}
+            }
+          }
+        }
+        recommendations(perPage: 16, sort: RATING_DESC) {
+          nodes {
+            mediaRecommendation {
+              ${ANIME_CARD_FIELDS}
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const data = await queryAniList<any>(query, { id }, `anilist:recs:${id}`);
+  if (!data?.Media) return [];
+
+  const items: MediaItem[] = [];
+  const seen = new Set<number>();
+
+  for (const edge of data.Media.relations?.edges || []) {
+    if (edge.node?.type === 'ANIME' && edge.node?.id && !seen.has(edge.node.id)) {
+      seen.add(edge.node.id);
+      items.push(normalizeAniListMedia(edge.node));
+    }
+  }
+  for (const node of data.Media.recommendations?.nodes || []) {
+    const rec = node.mediaRecommendation;
+    if (rec?.id && !seen.has(rec.id)) {
+      seen.add(rec.id);
+      items.push(normalizeAniListMedia(rec));
+    }
+  }
+  return items;
 }

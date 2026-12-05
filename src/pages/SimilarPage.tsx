@@ -1,92 +1,118 @@
 import { useEffect, useState } from 'react';
-import { Search, Sparkles } from 'lucide-react';
-import { MediaItem, RecommendedMediaItem, SimilarityGroupResult } from '../types/media';
+import { Search, Sparkles, Star } from 'lucide-react';
 import { MediaCard } from '../components/cards/MediaCard';
 import { PosterImage } from '../components/media/PosterImage';
-import { PosterGridSkeleton } from '../components/ui/Skeleton';
+import { MediaCardSkeleton } from '../components/ui/Skeleton';
+import type { MediaItem, RecommendedMediaItem, SimilarityGroupResult } from '../types/media';
 
 interface SimilarPageProps {
-  initialAnchorKey?: string | null;
+  initialAnchorKey: string | null;
   onSelectMedia: (key: string) => void;
+  onAnchorChange?: (anchorKey: string | null) => void;
 }
 
-const QUICK_ANCHORS = [
-  { key: 'catalog:movie:inception-2010', label: 'Inception' },
+const STARTER_ANCHORS = [
   { key: 'catalog:movie:parasite-2019', label: 'Parasite' },
-  { key: 'catalog:movie:rrr-2022', label: 'RRR' },
-  { key: 'catalog:tv:dark-2017', label: 'Dark' },
   { key: 'catalog:movie:andhadhun-2018', label: 'Andhadhun' },
-  { key: 'anilist:anime:16498', label: 'Attack on Titan' },
+  { key: 'catalog:movie:vikram-2022', label: 'Vikram' },
+  { key: 'catalog:movie:inception-2010', label: 'Inception' },
+  { key: 'catalog:tv:severance-2022', label: 'Severance' },
+  { key: 'catalog:tv:signal-2016', label: 'Signal' },
 ];
 
-export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProps) {
+export function SimilarPage({
+  initialAnchorKey,
+  onSelectMedia,
+  onAnchorChange,
+}: SimilarPageProps) {
+  const [anchorKey, setAnchorKey] = useState<string | null>(initialAnchorKey);
   const [searchQuery, setSearchQuery] = useState('');
-  const [candidates, setCandidates] = useState<MediaItem[]>([]);
+  const [searchHits, setSearchHits] = useState<MediaItem[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const [anchorKey, setAnchorKey] = useState<string | null>(
-    initialAnchorKey || 'catalog:movie:parasite-2019'
-  );
   const [result, setResult] = useState<SimilarityGroupResult | null>(null);
-  const [loadingSimilar, setLoadingSimilar] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (initialAnchorKey) {
-      setAnchorKey(initialAnchorKey);
-    }
+    if (initialAnchorKey) setAnchorKey(initialAnchorKey);
   }, [initialAnchorKey]);
 
   useEffect(() => {
     const q = searchQuery.trim();
-    if (!q) {
-      setCandidates([]);
+    if (q.length < 2) {
+      setSearchHits([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
         const data = await res.json();
-        setCandidates(data.items || []);
+        setSearchHits((data.items || []).slice(0, 8));
+      } catch {
+        // ignore abort
       } finally {
         setSearching(false);
       }
-    }, 300);
-    return () => clearTimeout(timer);
+    }, 240);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery]);
 
   useEffect(() => {
-    if (!anchorKey) return;
+    if (!anchorKey) {
+      setResult(null);
+      return;
+    }
     let active = true;
-    setLoadingSimilar(true);
-    fetch(`/api/similar/${encodeURIComponent(anchorKey)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active) {
-          setResult(data);
-          setLoadingSimilar(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLoadingSimilar(false);
-      });
+    setLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/similar/${encodeURIComponent(anchorKey)}`);
+        if (!res.ok) throw new Error('Similar lookup failed');
+        const data = await res.json();
+        if (active) setResult(data);
+      } catch {
+        if (active) setResult(null);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
     return () => {
       active = false;
     };
   }, [anchorKey]);
 
-  const renderGroup = (title: string, items: RecommendedMediaItem[]) => {
-    if (!items || items.length === 0) return null;
+  const pickAnchor = (key: string) => {
+    setAnchorKey(key);
+    setSearchQuery('');
+    setSearchHits([]);
+    onAnchorChange?.(key);
+  };
+
+  const renderGroup = (title: string, subtitle: string, list: RecommendedMediaItem[]) => {
+    if (!list || list.length === 0) return null;
     return (
-      <section className="pt-8 border-t border-white/[0.08]">
-        <h2 className="font-display text-xl font-semibold text-white mb-5">{title}</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-          {items.map((rec) => (
+      <section className="space-y-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-[#F0F1E9]">{title}</h2>
+          <p className="text-xs text-[#8B968D] mt-0.5">{subtitle}</p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
+          {list.map((rec) => (
             <MediaCard
               key={rec.item.key}
               item={rec.item}
-              reason={rec.reasons[0]}
               onSelect={onSelectMedia}
+              matchScore={rec.matchScore}
+              reason={rec.reasons[0]}
             />
           ))}
         </div>
@@ -95,65 +121,58 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
-      <div className="max-w-3xl">
-        <p className="text-xs font-medium text-orange-400">Similarity Explorer</p>
-        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-          Find Similar Movies, Series & Anime
-        </h1>
-        <p className="mt-1.5 text-sm text-zinc-400">
-          Search any movie, TV show, K-drama, or anime to uncover closely related titles, shared directors, and thematic matches.
-        </p>
+    <div className="mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-10 py-8 pb-16 space-y-8">
+      {/* Header & Anchor Search */}
+      <section className="rounded-2xl border border-[rgba(232,238,228,0.10)] bg-[#222A24] p-6 sm:p-8 space-y-5">
+        <div className="max-w-2xl">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A3B9A4]">
+            <Sparkles className="h-3.5 w-3.5" />
+            Medium-Aware Similarity Engine
+          </p>
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#F0F1E9]">
+            Find Titles Like Something You Loved
+          </h1>
+          <p className="mt-1 text-sm text-[#B8C1B6]">
+            Search any film, television series, or anime. Live-action cinema stays matched to live-action cinema without unrelated anime pollution.
+          </p>
+        </div>
 
-        {/* Disambiguation Search Box */}
-        <div className="relative mt-5">
-          <label htmlFor="similar-title-search" className="sr-only">
-            Search a reference title
-          </label>
-          <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
-            aria-hidden="true"
-          />
+        <div className="relative max-w-xl">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8B968D]" />
           <input
-            id="similar-title-search"
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Type a movie, show, anime, or K-drama name..."
-            className="h-11 w-full rounded-md border border-white/12 bg-[#111318] pl-10 pr-4 text-sm text-white placeholder:text-zinc-500 focus:border-orange-500/60 focus:outline-none"
+            placeholder="Type a movie, show, or anime title..."
+            className="h-11 w-full rounded-xl border border-[rgba(232,238,228,0.14)] bg-[#171D19] pl-10 pr-4 text-sm text-[#F0F1E9] placeholder-[#8B968D] focus:border-[#A3B9A4] focus:outline-none"
           />
 
-          {(searching || candidates.length > 0) && searchQuery.trim() !== '' && (
-            <div className="mt-2 rounded-lg border border-white/12 bg-[#111318] p-2 shadow-xl max-h-80 overflow-y-auto">
+          {(searching || searchHits.length > 0) && (
+            <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-xl border border-[rgba(232,238,228,0.14)] bg-[#222A24] p-2 shadow-2xl">
               {searching ? (
-                <p className="p-3 text-xs text-zinc-400">Finding matching titles...</p>
+                <p className="p-3 text-center text-xs text-[#8B968D]">Searching...</p>
               ) : (
-                candidates.slice(0, 8).map((cand) => (
+                searchHits.map((hit) => (
                   <button
-                    key={cand.key}
+                    key={hit.key}
                     type="button"
-                    onClick={() => {
-                      setAnchorKey(cand.key);
-                      setSearchQuery('');
-                      setCandidates([]);
-                    }}
-                    className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-white/[0.04]"
+                    onClick={() => pickAnchor(hit.key)}
+                    className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-[#2B352D]"
                   >
-                    <div className="h-12 w-8 shrink-0 overflow-hidden rounded bg-[#171A21]">
-                      <PosterImage
-                        src={cand.posterUrl}
-                        alt=""
-                        titleFallback={cand.title}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
+                    <PosterImage
+                      src={hit.posterUrl}
+                      alt={hit.title}
+                      titleFallback={hit.title}
+                      className="h-12 w-8 shrink-0 rounded object-cover"
+                    />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">{cand.title}</p>
-                      <p className="truncate text-xs text-zinc-400 tabular-nums">
-                        {cand.releaseYear || 'TBA'} · {cand.subCategory} · {cand.industry}
+                      <p className="text-sm font-medium text-[#F0F1E9] truncate">{hit.title}</p>
+                      <p className="text-xs text-[#8B968D]">
+                        {[hit.releaseYear, hit.subCategory, hit.region !== 'UNKNOWN' ? hit.industry : null]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     </div>
-                    <span className="text-xs font-medium text-orange-400 shrink-0">Select</span>
                   </button>
                 ))
               )}
@@ -161,91 +180,119 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-500">Quick picks:</span>
-          {QUICK_ANCHORS.map((q) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-[#8B968D]">Try an anchor:</span>
+          {STARTER_ANCHORS.map((s) => (
             <button
-              key={q.key}
+              key={s.key}
               type="button"
-              onClick={() => setAnchorKey(q.key)}
-              className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-                anchorKey === q.key
-                  ? 'border-orange-500 bg-orange-500/15 text-white'
-                  : 'border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25'
+              onClick={() => pickAnchor(s.key)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                anchorKey === s.key
+                  ? 'border-[#A3B9A4] bg-[#A3B9A4]/18 text-[#F0F1E9]'
+                  : 'border-[rgba(232,238,228,0.10)] bg-[#171D19]/60 text-[#B8C1B6] hover:bg-[#333E35]'
               }`}
             >
-              {q.label}
+              {s.label}
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
-      {/* Anchor Summary + Similarity Breakdown */}
-      {loadingSimilar ? (
-        <div className="mt-10">
-          <PosterGridSkeleton count={8} />
+      {/* Anchor Summary & Categorized Matches */}
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-5">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <MediaCardSkeleton key={i} />
+          ))}
         </div>
       ) : result ? (
-        <div className="mt-10 space-y-8">
-          <div className="relative overflow-hidden rounded-xl border border-white/12 bg-[#111318]">
-            <div className="absolute inset-0">
+        <div className="space-y-10">
+          {/* Anchor Summary */}
+          <div className="flex flex-col sm:flex-row items-start gap-5 rounded-2xl border border-[#A3B9A4]/25 bg-[#222A24] p-5">
+            <button
+              type="button"
+              onClick={() => onSelectMedia(result.anchor.key)}
+              className="shrink-0 overflow-hidden rounded-xl border border-[rgba(232,238,228,0.12)]"
+            >
               <PosterImage
-                src={result.anchor.backdropUrl || result.anchor.posterUrl}
-                alt=""
+                src={result.anchor.posterUrl}
+                alt={result.anchor.title}
                 titleFallback={result.anchor.title}
-                className="h-full w-full object-cover opacity-20"
+                className="h-36 w-24 object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#090A0D] via-[#090A0D]/90 to-[#090A0D]/75" />
-            </div>
-
-            <div className="relative flex flex-col sm:flex-row gap-6 p-6">
-              <div className="h-40 w-28 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-[#14171E] shadow-xl">
-                <PosterImage
-                  src={result.anchor.posterUrl}
-                  alt={result.anchor.title}
-                  titleFallback={result.anchor.title}
-                  className="h-full w-full object-cover"
-                />
+            </button>
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A3B9A4]">
+                Reference Title
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSelectMedia(result.anchor.key)}
+                  className="font-display text-2xl font-semibold text-[#F0F1E9] hover:text-[#A3B9A4] transition-colors"
+                >
+                  {result.anchor.title}
+                </button>
+                {result.anchor.rating !== null && (
+                  <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#C6AD7C]">
+                    <Star className="h-3.5 w-3.5 fill-[#C6AD7C] text-[#C6AD7C]" />
+                    {result.anchor.rating.toFixed(1)}
+                  </span>
+                )}
               </div>
-              <div className="flex flex-col justify-between">
-                <div>
-                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-400">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    Showing titles similar to
-                  </p>
-                  <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white">
-                    {result.anchor.title}
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-                    {result.anchor.releaseYear || 'TBA'} · {result.anchor.industry} ·{' '}
-                    {result.anchor.genres.join(', ')}
-                    {result.anchor.director ? ` · Directed by ${result.anchor.director}` : ''}
-                  </p>
-                  <p className="mt-2.5 text-sm text-zinc-300 line-clamp-2 max-w-2xl">
-                    {result.anchor.overview}
-                  </p>
-                </div>
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={() => onSelectMedia(result.anchor.key)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-400 hover:text-orange-300"
-                  >
-                    Open full details for {result.anchor.title}
-                  </button>
-                </div>
-              </div>
+              <p className="text-xs text-[#8B968D]">
+                {[
+                  result.anchor.releaseYear,
+                  result.anchor.subCategory,
+                  result.anchor.region !== 'UNKNOWN' ? result.anchor.industry : null,
+                  result.anchor.genres.slice(0, 3).join(', '),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              <p className="text-sm text-[#B8C1B6] line-clamp-2 max-w-3xl">
+                {result.anchor.overview}
+              </p>
             </div>
           </div>
 
-          {renderGroup('Related Franchises & Sequels', result.relatedFranchise)}
-          {renderGroup('Same Director or Creators', result.sameCreatorOrDirector)}
-          {renderGroup('Similar Movies', result.similarMovies)}
-          {renderGroup('Similar Series & Dramas', result.similarSeries)}
-          {renderGroup('Related Anime Titles', result.relatedAnime)}
-          {renderGroup('Same Genre & Themes', result.sameGenre)}
+          {renderGroup(
+            'Related Franchise & Adaptations',
+            'Direct relations, sequels, prequels, and verified provider connections.',
+            result.relatedFranchise
+          )}
+          {renderGroup(
+            'Same Director or Creator',
+            'Other works from the same filmmaker or creative team.',
+            result.sameCreatorOrDirector
+          )}
+          {renderGroup(
+            'Similar Feature Films',
+            'Films aligned in tone, genre, and thematic DNA.',
+            result.similarMovies
+          )}
+          {renderGroup(
+            'Similar TV & Web Series',
+            'Episodic series sharing narrative texture and atmosphere.',
+            result.similarSeries
+          )}
+          {renderGroup(
+            'Related Anime',
+            'Verified anime matches sharing studio, themes, or AniList connections.',
+            result.relatedAnime
+          )}
+          {renderGroup(
+            'Shared Genre & Atmosphere',
+            'Broader matches across shared genres and moods.',
+            result.sameGenre
+          )}
         </div>
-      ) : null}
+      ) : (
+        <div className="rounded-2xl border border-[rgba(232,238,228,0.10)] bg-[#222A24] p-12 text-center text-sm text-[#8B968D]">
+          Search above or select any starter anchor to explore accurate, medium-aware similar titles.
+        </div>
+      )}
     </div>
   );
 }

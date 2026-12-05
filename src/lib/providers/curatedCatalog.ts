@@ -1,6 +1,9 @@
 import type { MediaItem } from '../../types/media.ts';
+import { classifyTitle } from '../classification.ts';
 
-export const CURATED_CATALOG: MediaItem[] = [
+type RawCuratedEntry = Omit<MediaItem, 'format' | 'medium' | 'region' | 'classificationSource'>;
+
+const RAW_CURATED_CATALOG: RawCuratedEntry[] = [
   // HOLLYWOOD MOVIES & SERIES
   {
     key: 'catalog:movie:blade-runner-2049',
@@ -1164,3 +1167,31 @@ export const CURATED_CATALOG: MediaItem[] = [
     relations: [],
   },
 ];
+
+export const CURATED_CATALOG: MediaItem[] = RAW_CURATED_CATALOG.map((entry) => {
+  const rawFormat =
+    entry.mediaType === 'documentary'
+      ? entry.seasons || entry.episodes
+        ? 'series'
+        : 'film'
+      : entry.mediaType;
+  const classified = classifyTitle({
+    source: 'catalog',
+    rawFormat,
+    originalLanguage: entry.originalLanguage,
+    countries: entry.countries,
+    genres: entry.genres,
+  });
+  return {
+    ...entry,
+    format: classified.format,
+    medium: classified.medium,
+    region: classified.region,
+    classificationSource: classified.classificationSource,
+    mediaType: classified.mediaType,
+    subCategory: classified.subCategory,
+    industry: classified.industry,
+    industries: classified.industries,
+  };
+});
+

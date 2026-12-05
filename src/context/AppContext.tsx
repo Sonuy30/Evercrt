@@ -1,7 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { APP_BRAND_NAME } from '../lib/brand';
+import { normalizeWatchlistStatus } from '../lib/classification';
 import { auth, googleAuthProvider } from '../lib/firebase';
-import { MediaItem } from '../types/media';
+import type {
+  MediaItem,
+  RecommendationFeedbackEntry,
+  TasteSnapshot,
+  WatchlistStatus,
+} from '../types/media';
 
 export interface WatchlistEntry {
   id?: number;
@@ -14,7 +21,8 @@ export interface WatchlistEntry {
   rating: number | null;
   ratingSource: string;
   genres: string[];
-  status: string;
+  status: WatchlistStatus;
+  tasteSnapshot?: TasteSnapshot | null;
   addedAt?: string;
 }
 
@@ -28,6 +36,7 @@ export interface HistoryEntry {
   rating: number | null;
   ratingSource: string;
   genres: string[];
+  tasteSnapshot?: TasteSnapshot | null;
   watchedAt?: string;
 }
 
@@ -37,6 +46,7 @@ export interface RatingEntry {
   mediaType: string;
   posterUrl: string;
   score: number;
+  tasteSnapshot?: TasteSnapshot | null;
 }
 
 export interface CustomListEntry {
@@ -77,6 +87,7 @@ interface WorkspaceState {
   watchHistory: HistoryEntry[];
   favourites: WatchlistEntry[];
   ratings: RatingEntry[];
+  feedback: RecommendationFeedbackEntry[];
   customLists: CustomListEntry[];
   recentSearches: string[];
 }
@@ -91,32 +102,60 @@ const DEFAULT_WORKSPACE: WorkspaceState = {
     favoriteGenres: [],
     preferredLanguages: ['en', 'hi'],
     dubbingPreference: 'any',
-    minRating: 6.5,
+    minRating: 0,
     excludeWatched: true,
   },
   watchlist: [],
   watchHistory: [],
   favourites: [],
   ratings: [],
+  feedback: [],
   customLists: [],
   recentSearches: [],
 };
 
-const GUEST_STORAGE_KEY = 'everctrl_guest_workspace_v1';
+const GUEST_STORAGE_KEY = 'flickscape_guest_workspace_v1';
+const LEGACY_GUEST_STORAGE_KEY = 'everctrl_guest_workspace_v1';
 
 function loadGuestWorkspace(): WorkspaceState {
   try {
-    const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(GUEST_STORAGE_KEY) || localStorage.getItem(LEGACY_GUEST_STORAGE_KEY);
     if (!raw) return DEFAULT_WORKSPACE;
     const parsed = JSON.parse(raw);
     return {
       ...DEFAULT_WORKSPACE,
       ...parsed,
       preferences: { ...DEFAULT_WORKSPACE.preferences, ...(parsed.preferences || {}) },
+      watchlist: Array.isArray(parsed.watchlist)
+        ? parsed.watchlist.map((w: any) => ({
+            ...w,
+            status: normalizeWatchlistStatus(w.status),
+          }))
+        : [],
+      feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
     };
   } catch {
     return DEFAULT_WORKSPACE;
   }
+}
+
+export function buildTasteSnapshotFromMedia(item: MediaItem): TasteSnapshot {
+  return {
+    mediaKey: item.key,
+    title: item.title,
+    format: item.format,
+    medium: item.medium,
+    region: item.region,
+    industry: item.industry,
+    industries: item.industries,
+    genres: item.genres,
+    moods: item.moods,
+    originalLanguage: item.originalLanguage,
+    creators: item.creators,
+    director: item.director,
+    releaseYear: item.releaseYear,
+  };
 }
 
 interface AppContextValue {
@@ -128,17 +167,26 @@ interface AppContextValue {
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   getToken: () => Promise<string | null>;
-  addToWatchlist: (item: MediaItem, status?: string) => Promise<void>;
+  addToWatchlist: (item: MediaItem, status?: WatchlistStatus) => Promise<void>;
+  updateWatchlistStatus: (mediaKey: string, status: WatchlistStatus) => Promise<void>;
   removeFromWatchlist: (mediaKey: string) => Promise<void>;
   markAsWatched: (item: MediaItem) => Promise<void>;
   removeFromHistory: (mediaKey: string) => Promise<void>;
   toggleFavourite: (item: MediaItem) => Promise<void>;
   rateMedia: (item: MediaItem, score: number) => Promise<void>;
+  setRecommendationFeedback: (item: MediaItem, sentiment: 'more' | 'less' | null) => Promise<void>;
   createList: (name: string, description: string, isPublic: boolean) => Promise<CustomListEntry | null>;
   deleteList: (listId: number) => Promise<void>;
   addItemToList: (listId: number, item: MediaItem, note?: string) => Promise<void>;
   removeItemFromList: (listId: number, mediaKey: string) => Promise<void>;
-  updatePreferences: (patch: Partial<UserPreferencesState> & { displayName?: string; bio?: string; defaultRegion?: string; isPublic?: boolean }) => Promise<void>;
+  updatePreferences: (
+    patch: Partial<UserPreferencesState> & {
+      displayName?: string;
+      bio?: string;
+      defaultRegion?: string;
+      isPublic?: boolean;
+    }
+  ) => Promise<void>;
   recordLocalSearch: (q: string) => void;
   clearLocalSearches: () => void;
   toastMessage: string | null;
@@ -184,10 +232,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         defaultRegion: data.profile.defaultRegion || 'IN',
         isPublic: data.profile.isPublic ?? true,
         preferences: data.preferences || DEFAULT_WORKSPACE.preferences,
-        watchlist: data.watchlist || [],
+        watchlist: (data.watchlist || []).map((w: any) => ({
+          ...w,
+          status: normalizeWatchlistStatus(w.status),
+        })),
         watchHistory: data.watchHistory || [],
         favourites: data.favourites || [],
         ratings: data.ratings || [],
+        feedback: (data.feedback || []).map((fb: any) => ({
+          mediaKey: fb.mediaKey,
+          sentiment: fb.sentiment === 'less' ? 'less' : 'more',
+          snapshot: fb.tasteSnapshot || null,
+          updatedAt: fb.updatedAt,
+        })),
         customLists: data.customLists || [],
         recentSearches: (data.searchHistory || []).map((s: any) => s.query),
       });
@@ -213,14 +270,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // ignore storage limits
+      // ignore storage quota limits
     }
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
     try {
       await signInWithPopup(auth, googleAuthProvider);
-      showToast('Signed in to EverCtrl');
+      showToast(`Signed in to ${APP_BRAND_NAME}`);
     } catch (err: any) {
       showToast(err?.message || 'Sign-in cancelled or blocked by popup blocker.');
     }
@@ -254,7 +311,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [user, getToken, persistGuest, showToast]
   );
 
-  const toSnapshot = (item: MediaItem, status?: string) => ({
+  const toSnapshot = (item: MediaItem, status?: WatchlistStatus) => ({
     mediaKey: item.key,
     title: item.title,
     mediaType: item.mediaType,
@@ -265,11 +322,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ratingSource: item.ratingSource,
     genres: item.genres,
     status,
+    tasteSnapshot: buildTasteSnapshotFromMedia(item),
   });
 
   const addToWatchlist = useCallback(
-    async (item: MediaItem, status = 'want_to_watch') => {
-      const entry: WatchlistEntry = { ...toSnapshot(item, status), status };
+    async (item: MediaItem, status: WatchlistStatus = 'plan_to_watch') => {
+      const normalized = normalizeWatchlistStatus(status);
+      const entry: WatchlistEntry = { ...toSnapshot(item, normalized), status: normalized };
       setWorkspace((prev) => {
         const filtered = prev.watchlist.filter((w) => w.mediaKey !== item.key);
         const next = { ...prev, watchlist: [entry, ...filtered] };
@@ -286,7 +345,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }
-      showToast(`Saved "${item.title}" to watchlist`);
+      showToast(`Saved "${item.title}" to library`);
+    },
+    [user, getToken, persistGuest, showToast]
+  );
+
+  const updateWatchlistStatus = useCallback(
+    async (mediaKey: string, status: WatchlistStatus) => {
+      const normalized = normalizeWatchlistStatus(status);
+      let updatedItem: WatchlistEntry | undefined;
+      setWorkspace((prev) => {
+        const nextList = prev.watchlist.map((w) => {
+          if (w.mediaKey === mediaKey) {
+            updatedItem = { ...w, status: normalized };
+            return updatedItem;
+          }
+          return w;
+        });
+        const next = { ...prev, watchlist: nextList };
+        if (!user) persistGuest(next);
+        return next;
+      });
+      if (user && updatedItem) {
+        const token = await getToken();
+        if (token) {
+          await fetch('/api/me/watchlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify(updatedItem),
+          });
+        }
+      }
+      const label = normalized.replace(/_/g, ' ');
+      showToast(`Status updated to ${label}`);
     },
     [user, getToken, persistGuest, showToast]
   );
@@ -314,7 +405,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markAsWatched = useCallback(
     async (item: MediaItem) => {
-      const entry: HistoryEntry = toSnapshot(item);
+      const entry: HistoryEntry = {
+        ...toSnapshot(item),
+        watchedAt: new Date().toISOString(),
+      };
       setWorkspace((prev) => {
         const filtered = prev.watchHistory.filter((h) => h.mediaKey !== item.key);
         const next = { ...prev, watchHistory: [entry, ...filtered] };
@@ -331,7 +425,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }
-      showToast(`Marked "${item.title}" as watched`);
+      showToast(`Logged "${item.title}" as watched`);
     },
     [user, getToken, persistGuest, showToast]
   );
@@ -339,7 +433,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeFromHistory = useCallback(
     async (mediaKey: string) => {
       setWorkspace((prev) => {
-        const next = { ...prev, watchHistory: prev.watchHistory.filter((h) => h.mediaKey !== mediaKey) };
+        const next = {
+          ...prev,
+          watchHistory: prev.watchHistory.filter((h) => h.mediaKey !== mediaKey),
+        };
         if (!user) persistGuest(next);
         return next;
       });
@@ -352,7 +449,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }
-      showToast('Removed from watch history');
+      showToast('Removed from viewing history');
     },
     [user, getToken, persistGuest, showToast]
   );
@@ -360,12 +457,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleFavourite = useCallback(
     async (item: MediaItem) => {
       let added = false;
+      const snap: WatchlistEntry = { ...toSnapshot(item, 'completed'), status: 'completed' };
       setWorkspace((prev) => {
         const exists = prev.favourites.some((f) => f.mediaKey === item.key);
         added = !exists;
         const nextFavs = exists
           ? prev.favourites.filter((f) => f.mediaKey !== item.key)
-          : [{ ...toSnapshot(item), status: 'favourite' }, ...prev.favourites];
+          : [snap, ...prev.favourites];
         const next = { ...prev, favourites: nextFavs };
         if (!user) persistGuest(next);
         return next;
@@ -376,7 +474,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await fetch('/api/me/favourites/toggle', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify(toSnapshot(item)),
+            body: JSON.stringify(snap),
           });
         }
       }
@@ -393,6 +491,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         mediaType: item.mediaType,
         posterUrl: item.posterUrl,
         score,
+        tasteSnapshot: buildTasteSnapshotFromMedia(item),
       };
       setWorkspace((prev) => {
         const filtered = prev.ratings.filter((r) => r.mediaKey !== item.key);
@@ -410,13 +509,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }
-      showToast(`Rated "${item.title}" ${score}/10`);
+      showToast(`Rated "${item.title}" ${score}/10 — taste profile updated`);
+    },
+    [user, getToken, persistGuest, showToast]
+  );
+
+  const setRecommendationFeedback = useCallback(
+    async (item: MediaItem, sentiment: 'more' | 'less' | null) => {
+      const snapshot = buildTasteSnapshotFromMedia(item);
+      setWorkspace((prev) => {
+        const filtered = prev.feedback.filter((f) => f.mediaKey !== item.key);
+        const nextFeedback = sentiment
+          ? [
+              {
+                mediaKey: item.key,
+                sentiment,
+                snapshot,
+                updatedAt: new Date().toISOString(),
+              },
+              ...filtered,
+            ]
+          : filtered;
+        const next = { ...prev, feedback: nextFeedback };
+        if (!user) persistGuest(next);
+        return next;
+      });
+
+      if (user) {
+        const token = await getToken();
+        if (token) {
+          if (sentiment) {
+            await fetch('/api/me/feedback', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                mediaKey: item.key,
+                sentiment,
+                tasteSnapshot: snapshot,
+              }),
+            });
+          } else {
+            await fetch(`/api/me/feedback/${encodeURIComponent(item.key)}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${token}` },
+            });
+          }
+        }
+      }
+
+      if (sentiment === 'more') showToast(`We'll recommend more like "${item.title}"`);
+      else if (sentiment === 'less') showToast(`We'll show fewer titles like "${item.title}"`);
+      else showToast('Feedback cleared');
     },
     [user, getToken, persistGuest, showToast]
   );
 
   const createList = useCallback(
-    async (name: string, description: string, isPublic: boolean): Promise<CustomListEntry | null> => {
+    async (
+      name: string,
+      description: string,
+      isPublic: boolean
+    ): Promise<CustomListEntry | null> => {
       if (user) {
         const token = await getToken();
         if (token) {
@@ -545,10 +698,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           isPublic: patch.isPublic ?? prev.isPublic,
           preferences: {
             ...prev.preferences,
-            ...(patch.preferredIndustries !== undefined ? { preferredIndustries: patch.preferredIndustries } : {}),
+            ...(patch.preferredIndustries !== undefined
+              ? { preferredIndustries: patch.preferredIndustries }
+              : {}),
             ...(patch.favoriteGenres !== undefined ? { favoriteGenres: patch.favoriteGenres } : {}),
-            ...(patch.preferredLanguages !== undefined ? { preferredLanguages: patch.preferredLanguages } : {}),
-            ...(patch.dubbingPreference !== undefined ? { dubbingPreference: patch.dubbingPreference } : {}),
+            ...(patch.preferredLanguages !== undefined
+              ? { preferredLanguages: patch.preferredLanguages }
+              : {}),
+            ...(patch.dubbingPreference !== undefined
+              ? { dubbingPreference: patch.dubbingPreference }
+              : {}),
             ...(patch.minRating !== undefined ? { minRating: patch.minRating } : {}),
             ...(patch.excludeWatched !== undefined ? { excludeWatched: patch.excludeWatched } : {}),
           },
@@ -605,11 +764,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         signOutUser,
         getToken,
         addToWatchlist,
+        updateWatchlistStatus,
         removeFromWatchlist,
         markAsWatched,
         removeFromHistory,
         toggleFavourite,
         rateMedia,
+        setRecommendationFeedback,
         createList,
         deleteList,
         addItemToList,
