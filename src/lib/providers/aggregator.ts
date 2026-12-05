@@ -30,36 +30,53 @@ export async function getUnifiedPool(): Promise<MediaItem[]> {
   const cached = getCached<MediaItem[]>(cacheKey);
   if (cached) return cached;
 
-  const [tmdbMovies, tmdbTv, aniHub, tvMazePop, tmdbHindi, tmdbKorean, tmdbSouth] =
-    await Promise.all([
-      isTmdbConfigured() ? fetchTmdbTrending('movie') : Promise.resolve([]),
-      isTmdbConfigured() ? fetchTmdbTrending('tv') : Promise.resolve([]),
-      fetchAniListHub().catch(() => ({
-        popular: [],
-        topRated: [],
-        airing: [],
-        upcoming: [],
-        movies: [],
-        seasonal: [],
-      })),
-      fetchTvMazePopular().catch(() => []),
-      isTmdbConfigured()
-        ? discoverTmdb({ industries: ['Bollywood'], mediaType: 'movie', sortBy: 'popularity' }).then((r) => r.items)
-        : Promise.resolve([]),
-      isTmdbConfigured()
-        ? discoverTmdb({ industries: ['Korean'], mediaType: 'tv', sortBy: 'popularity' }).then((r) => r.items)
-        : Promise.resolve([]),
-      isTmdbConfigured()
-        ? discoverTmdb({ industries: ['South Indian'], mediaType: 'movie', sortBy: 'popularity' }).then((r) => r.items)
-        : Promise.resolve([]),
-    ]);
+  const [
+    tmdbMovies,
+    tmdbTv,
+    aniHub,
+    tvMazePop,
+    tmdbHindi,
+    tmdbHindiTv,
+    tmdbKorean,
+    tmdbSouth,
+    tmdbChinese,
+  ] = await Promise.all([
+    isTmdbConfigured() ? fetchTmdbTrending('movie') : Promise.resolve([]),
+    isTmdbConfigured() ? fetchTmdbTrending('tv') : Promise.resolve([]),
+    fetchAniListHub().catch(() => ({
+      popular: [],
+      topRated: [],
+      airing: [],
+      upcoming: [],
+      movies: [],
+      seasonal: [],
+    })),
+    fetchTvMazePopular().catch(() => []),
+    isTmdbConfigured()
+      ? discoverTmdb({ industries: ['Bollywood'], mediaType: 'movie', sortBy: 'popularity' }).then((r) => r.items)
+      : Promise.resolve([]),
+    isTmdbConfigured()
+      ? discoverTmdb({ industries: ['Bollywood'], mediaType: 'tv', sortBy: 'popularity' }).then((r) => r.items)
+      : Promise.resolve([]),
+    isTmdbConfigured()
+      ? discoverTmdb({ industries: ['Korean'], mediaType: 'tv', sortBy: 'popularity' }).then((r) => r.items)
+      : Promise.resolve([]),
+    isTmdbConfigured()
+      ? discoverTmdb({ industries: ['South Indian'], mediaType: 'movie', sortBy: 'popularity' }).then((r) => r.items)
+      : Promise.resolve([]),
+    isTmdbConfigured()
+      ? discoverTmdb({ industries: ['Chinese'], mediaType: 'tv', sortBy: 'popularity' }).then((r) => r.items)
+      : Promise.resolve([]),
+  ]);
 
   const combined = deduplicateMedia([
     ...tmdbMovies,
     ...tmdbTv,
     ...tmdbHindi,
+    ...tmdbHindiTv,
     ...tmdbKorean,
     ...tmdbSouth,
+    ...tmdbChinese,
     ...aniHub.popular,
     ...aniHub.topRated,
     ...aniHub.airing,

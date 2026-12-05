@@ -318,6 +318,12 @@ export async function discoverTmdb(filters: DiscoverFilters): Promise<{ items: M
 
   if (filters.sortBy === 'rating') {
     params['vote_count.gte'] = 150;
+  } else if (
+    (!filters.sortBy || filters.sortBy === 'popularity') &&
+    !filters.minRating &&
+    (!filters.yearFrom || filters.yearFrom < new Date().getFullYear())
+  ) {
+    params['vote_count.gte'] = 30;
   }
   if (filters.minRating) {
     params['vote_average.gte'] = filters.minRating;
@@ -341,9 +347,13 @@ export async function discoverTmdb(filters: DiscoverFilters): Promise<{ items: M
 
   if (filters.industries && filters.industries.length > 0 && !filters.language) {
     const ind = filters.industries[0].toLowerCase();
-    if (ind === 'bollywood') params.with_original_language = 'hi';
-    else if (ind === 'korean') params.with_original_language = 'ko';
-    else if (ind === 'japanese' || ind === 'japanese anime') params.with_original_language = 'ja';
+    if (ind === 'bollywood') {
+      params.with_original_language = 'hi';
+      if (kind === 'tv') params.without_genres = '10764,10766,10767';
+    } else if (ind === 'korean') {
+      params.with_original_language = 'ko';
+      if (kind === 'tv') params.without_genres = '10764,10767';
+    } else if (ind === 'japanese' || ind === 'japanese anime') params.with_original_language = 'ja';
     else if (ind === 'chinese') params.with_original_language = 'zh';
     else if (ind === 'tamil') params.with_original_language = 'ta';
     else if (ind === 'telugu') params.with_original_language = 'te';
@@ -360,7 +370,9 @@ export async function discoverTmdb(filters: DiscoverFilters): Promise<{ items: M
   const data = await tmdbFetch<{ results: any[]; total_pages: number }>(`/discover/${kind}`, params);
   if (!data?.results) return { items: [], totalPages: 1 };
   return {
-    items: data.results.map((r) => normalizeTmdbSummary(r, kind)),
+    items: data.results
+      .filter((r) => Boolean(r.poster_path))
+      .map((r) => normalizeTmdbSummary(r, kind)),
     totalPages: Math.min(data.total_pages || 1, 20),
   };
 }

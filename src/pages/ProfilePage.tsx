@@ -95,13 +95,16 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-[1160px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
+    <div className="mx-auto max-w-[1160px] px-4 py-8 pb-24 sm:px-6 lg:px-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-orange-400">
+            Account & Taste Profile
+          </p>
+          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-white">
             Profile & Viewing Preferences
           </h1>
-          <p className="mt-1 text-sm text-zinc-400">
+          <p className="mt-1.5 text-sm text-zinc-400">
             {user
               ? `Signed in as ${user.email}`
               : 'Browsing as guest. Sign in with Google to save your watchlists and preferences across sessions.'}
@@ -112,7 +115,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           <button
             type="button"
             onClick={signOutUser}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#14161C] px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-red-400/50"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-white/[0.12] bg-[#111318] px-4 py-2 text-xs font-semibold text-zinc-200 hover:border-red-400/50 transition-colors"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Sign Out
@@ -121,7 +124,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           <button
             type="button"
             onClick={signInWithGoogle}
-            className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-5 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-orange-400"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-orange-500 px-5 py-2 text-xs font-semibold text-zinc-950 hover:bg-orange-400 transition-colors"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
             Sign In with Google
@@ -129,26 +132,26 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
         )}
       </div>
 
-      {/* Stats Summary */}
-      <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
+      {/* Hairline Stats Summary */}
+      <dl className="grid grid-cols-2 sm:grid-cols-4 border-b border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
         {[
           { label: 'Watchlist', value: workspace.watchlist.length },
           { label: 'Watched', value: workspace.watchHistory.length },
           { label: 'Favourites', value: workspace.favourites.length },
           { label: 'Personal Ratings', value: workspace.ratings.length },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-white/[0.08] bg-[#12141A] p-4">
-            <p className="text-xs text-zinc-400">{stat.label}</p>
-            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+          <div key={stat.label} className="py-5 sm:px-6 first:pl-0 last:pr-0">
+            <dt className="text-xs text-zinc-400">{stat.label}</dt>
+            <dd className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-white tabular-nums">
               {stat.value}
-            </p>
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
 
-      <form onSubmit={handleSave} className="mt-8 space-y-8">
-        <section className="rounded-2xl border border-white/10 bg-[#12141A] p-6 space-y-5">
-          <h2 className="font-display text-lg font-semibold text-white">Account Identity & Region</h2>
+      <form onSubmit={handleSave} className="mt-10 space-y-10">
+        <section className="space-y-5">
+          <h2 className="font-display text-xl font-semibold text-white">Account Identity & Region</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="prof-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
@@ -159,7 +162,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="h-10 w-full rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-sm text-white"
+                className="h-11 w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3.5 text-sm text-white focus:border-orange-500/60 focus:outline-none"
               />
             </div>
 
@@ -171,7 +174,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                 id="prof-region"
                 value={defaultRegion}
                 onChange={(e) => setDefaultRegion(e.target.value)}
-                className="h-10 w-full rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-sm text-white"
+                className="h-11 w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3.5 text-sm text-white focus:border-orange-500/60 focus:outline-none"
               >
                 <option value="IN">India (Default)</option>
                 <option value="US">United States</option>
@@ -194,11 +197,11 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Tell others what genres or world cinema you love..."
-              className="w-full rounded-lg border border-white/10 bg-[#0B0C0F] p-3 text-sm text-white"
+              className="w-full rounded-lg border border-white/[0.1] bg-[#111318] p-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-orange-500/60 focus:outline-none"
             />
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm text-zinc-200">
+          <label className="flex min-h-[40px] items-center gap-2.5 text-sm text-zinc-200">
             <input
               type="checkbox"
               checked={isPublic}
@@ -209,11 +212,11 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           </label>
         </section>
 
-        <section className="rounded-2xl border border-white/10 bg-[#12141A] p-6 space-y-6">
-          <h2 className="font-display text-lg font-semibold text-white">Discovery Preferences</h2>
+        <section className="border-t border-white/[0.08] pt-8 space-y-6">
+          <h2 className="font-display text-xl font-semibold text-white">Discovery Preferences</h2>
 
           <div>
-            <p className="text-xs font-medium text-zinc-300 mb-2">Preferred Industries</p>
+            <p className="text-xs font-medium text-zinc-300 mb-2.5">Preferred Industries</p>
             <div className="flex flex-wrap gap-2">
               {INDUSTRIES.map((ind) => {
                 const active = preferredIndustries.includes(ind);
@@ -222,10 +225,10 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                     key={ind}
                     type="button"
                     onClick={() => toggleVal(preferredIndustries, ind, setPreferredIndustries)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-orange-500 text-zinc-950 font-semibold'
-                        : 'bg-[#191C24] text-zinc-300 hover:bg-white/10'
+                        : 'border border-white/[0.08] bg-[#111318] text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {ind}
@@ -236,7 +239,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           </div>
 
           <div>
-            <p className="text-xs font-medium text-zinc-300 mb-2">Favourite Genres</p>
+            <p className="text-xs font-medium text-zinc-300 mb-2.5">Favourite Genres</p>
             <div className="flex flex-wrap gap-2">
               {GENRES.map((g) => {
                 const active = favoriteGenres.includes(g);
@@ -245,10 +248,10 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                     key={g}
                     type="button"
                     onClick={() => toggleVal(favoriteGenres, g, setFavoriteGenres)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-orange-500 text-zinc-950 font-semibold'
-                        : 'bg-[#191C24] text-zinc-300 hover:bg-white/10'
+                        : 'border border-white/[0.08] bg-[#111318] text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {g}
@@ -259,7 +262,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           </div>
 
           <div>
-            <p className="text-xs font-medium text-zinc-300 mb-2">Preferred Languages</p>
+            <p className="text-xs font-medium text-zinc-300 mb-2.5">Preferred Languages</p>
             <div className="flex flex-wrap gap-2">
               {LANGUAGES.map((l) => {
                 const active = preferredLanguages.includes(l.code);
@@ -268,10 +271,10 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                     key={l.code}
                     type="button"
                     onClick={() => toggleVal(preferredLanguages, l.code, setPreferredLanguages)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-orange-500 text-zinc-950 font-semibold'
-                        : 'bg-[#191C24] text-zinc-300 hover:bg-white/10'
+                        : 'border border-white/[0.08] bg-[#111318] text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {l.label}
@@ -281,7 +284,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div>
               <label htmlFor="pref-dub" className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Dubbing Preference
@@ -290,7 +293,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                 id="pref-dub"
                 value={dubbingPreference}
                 onChange={(e) => setDubbingPreference(e.target.value)}
-                className="h-10 w-full rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-sm text-white"
+                className="h-11 w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3.5 text-sm text-white focus:border-orange-500/60 focus:outline-none"
               >
                 <option value="any">Original audio with subtitles</option>
                 <option value="English">Prefer English dub</option>
@@ -317,12 +320,12 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                 step={0.5}
                 value={minRating}
                 onChange={(e) => setMinRating(Number(e.target.value))}
-                className="w-full accent-orange-500 mt-2"
+                className="w-full accent-orange-500 mt-3"
               />
             </div>
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm text-zinc-200">
+          <label className="flex min-h-[40px] items-center gap-2.5 text-sm text-zinc-200">
             <input
               type="checkbox"
               checked={excludeWatched}
@@ -333,19 +336,21 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
           </label>
         </section>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-6 py-3 text-sm font-semibold text-zinc-950 hover:bg-orange-400 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" aria-hidden="true" />
-          {saving ? 'Saving...' : 'Save Preferences'}
-        </button>
+        <div className="border-t border-white/[0.08] pt-6">
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-orange-500 px-6 py-3 text-sm font-semibold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 transition-colors"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {saving ? 'Saving...' : 'Save Preferences'}
+          </button>
+        </div>
       </form>
 
       {/* Personal Ratings List */}
       {workspace.ratings.length > 0 && (
-        <section className="mt-12 border-t border-white/[0.08] pt-8">
+        <section className="mt-14 border-t border-white/[0.08] pt-8">
           <h2 className="font-display text-xl font-semibold text-white mb-4">
             Your Personal Ratings
           </h2>
@@ -355,7 +360,7 @@ export function ProfilePage({ onSelectMedia }: ProfilePageProps) {
                 key={r.mediaKey}
                 type="button"
                 onClick={() => onSelectMedia(r.mediaKey)}
-                className="flex items-center justify-between rounded-xl border border-white/10 bg-[#12141A] p-4 text-left hover:border-orange-500/40"
+                className="flex min-h-[52px] items-center justify-between rounded-lg border border-white/[0.08] bg-[#111318] px-4 py-3 text-left hover:border-orange-500/40 transition-colors"
               >
                 <span className="text-sm font-medium text-white truncate pr-3">{r.title}</span>
                 <span className="font-mono text-sm font-semibold text-orange-400 tabular-nums shrink-0">

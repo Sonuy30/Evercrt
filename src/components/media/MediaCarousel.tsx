@@ -1,13 +1,18 @@
-import { useRef } from 'react';
+import React, { useRef } from 'react';
+import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { MediaItem } from '../../types/media';
-import { MediaCard } from '../cards/MediaCard';
+import { MediaCard, MediaCardVariant } from '../cards/MediaCard';
+import { SectionHeader } from '../ui/SectionHeader';
 
 interface MediaCarouselProps {
   id?: string;
   title: string;
   subtitle?: string;
+  eyebrow?: string;
   items: MediaItem[];
+  variant?: MediaCardVariant;
+  ranked?: boolean;
   onSelectMedia: (key: string) => void;
   onExploreMore?: () => void;
 }
@@ -16,7 +21,10 @@ export function MediaCarousel({
   id,
   title,
   subtitle,
+  eyebrow,
   items,
+  variant = 'poster',
+  ranked = false,
   onSelectMedia,
   onExploreMore,
 }: MediaCarouselProps) {
@@ -30,58 +38,85 @@ export function MediaCarousel({
     scrollRef.current.scrollBy({ left: dir * delta, behavior: 'smooth' });
   };
 
-  return (
-    <section id={id} className="py-5 border-t border-white/[0.06] first:border-t-0">
-      <div className="mb-4 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-zinc-100">
-            {title}
-          </h2>
-          {subtitle && <p className="mt-0.5 text-sm text-zinc-400">{subtitle}</p>}
-        </div>
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      scrollBy(1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      scrollBy(-1);
+    }
+  };
 
-        <div className="flex items-center gap-2 shrink-0">
-          {onExploreMore && (
+  return (
+    <motion.section
+      id={id}
+      initial={{ opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      className="py-7 border-t border-white/[0.07] first:border-t-0"
+    >
+      <SectionHeader
+        eyebrow={eyebrow}
+        title={title}
+        subtitle={subtitle}
+        actionLabel={onExploreMore ? 'View all' : undefined}
+        onAction={onExploreMore}
+        rightSlot={
+          <div className="hidden sm:flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onExploreMore}
-              className="mr-2 text-xs font-medium text-orange-400 hover:text-orange-300 transition-colors whitespace-nowrap shrink-0"
+              onClick={() => scrollBy(-1)}
+              aria-label={`Scroll ${title} left`}
+              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white transition-colors"
             >
-              View all
+              <ChevronLeft className="h-4 w-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => scrollBy(-1)}
-            aria-label={`Scroll ${title} left`}
-            className="hidden sm:flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#14161C] text-zinc-300 hover:border-orange-500/40 hover:text-white transition-colors"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollBy(1)}
-            aria-label={`Scroll ${title} right`}
-            className="hidden sm:flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#14161C] text-zinc-300 hover:border-orange-500/40 hover:text-white transition-colors"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div
-        ref={scrollRef}
-        className="no-scrollbar flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
-      >
-        {items.map((item) => (
-          <div
-            key={item.key}
-            className="w-[155px] sm:w-[180px] lg:w-[196px] shrink-0 snap-start"
-          >
-            <MediaCard item={item} onSelect={onSelectMedia} />
+            <button
+              type="button"
+              onClick={() => scrollBy(1)}
+              aria-label={`Scroll ${title} right`}
+              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white transition-colors"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
-        ))}
+        }
+      />
+
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          tabIndex={0}
+          role="region"
+          aria-label={`${title} carousel`}
+          onKeyDown={handleKeyDown}
+          className="no-scrollbar flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory focus-visible:outline-none"
+        >
+          {items.map((item, idx) => (
+            <div
+              key={item.key}
+              className={
+                variant === 'landscape'
+                  ? 'w-[260px] sm:w-[300px] lg:w-[320px] shrink-0 snap-start'
+                  : 'w-[152px] sm:w-[178px] lg:w-[192px] shrink-0 snap-start'
+              }
+            >
+              <MediaCard
+                item={item}
+                variant={variant}
+                rank={ranked ? idx + 1 : undefined}
+                onSelect={onSelectMedia}
+              />
+            </div>
+          ))}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 hidden lg:block w-12 bg-gradient-to-l from-[#090A0D] to-transparent"
+        />
       </div>
-    </section>
+    </motion.section>
   );
 }

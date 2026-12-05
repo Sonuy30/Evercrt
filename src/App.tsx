@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppPage, TopNav } from './components/layout/TopNav';
-import { GlobalSearchBar } from './components/navigation/GlobalSearchBar';
 import { HomePage } from './pages/HomePage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { RecommendPage } from './pages/RecommendPage';
@@ -72,66 +72,89 @@ function EverCtrlShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const viewKey =
+    page === 'detail'
+      ? `detail-${selectedMediaKey}`
+      : page === 'public-list'
+        ? `public-${publicListSlug}`
+        : page;
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0C0F] text-[#F4F4F5]">
-      <TopNav currentPage={page} onNavigate={navigate} />
-      <GlobalSearchBar onSelectMedia={handleSelectMedia} onFindSimilar={handleFindSimilar} />
+    <div className="min-h-screen flex flex-col bg-[#090A0D] text-[#F4F4F5]">
+      <TopNav
+        currentPage={page}
+        routeKey={viewKey}
+        onNavigate={navigate}
+        onSelectMedia={handleSelectMedia}
+        onFindSimilar={handleFindSimilar}
+      />
 
       <main className="flex-1">
-        {page === 'home' && (
-          <HomePage
-            onSelectMedia={handleSelectMedia}
-            onNavigateDiscover={handleNavigateDiscover}
-            onNavigateRecommend={() => navigate('recommend')}
-            onFindSimilar={handleFindSimilar}
-            onNavigateAnime={() => navigate('anime')}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={viewKey}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+          >
+            {page === 'home' && (
+              <HomePage
+                onSelectMedia={handleSelectMedia}
+                onNavigateDiscover={handleNavigateDiscover}
+                onNavigateRecommend={() => navigate('recommend')}
+                onFindSimilar={handleFindSimilar}
+                onNavigateAnime={() => navigate('anime')}
+              />
+            )}
 
-        {page === 'discover' && (
-          <DiscoverPage initialPreset={discoverPreset} onSelectMedia={handleSelectMedia} />
-        )}
+            {page === 'discover' && (
+              <DiscoverPage initialPreset={discoverPreset} onSelectMedia={handleSelectMedia} />
+            )}
 
-        {page === 'recommend' && <RecommendPage onSelectMedia={handleSelectMedia} />}
+            {page === 'recommend' && <RecommendPage onSelectMedia={handleSelectMedia} />}
 
-        {page === 'similar' && (
-          <SimilarPage initialAnchorKey={similarAnchorKey} onSelectMedia={handleSelectMedia} />
-        )}
+            {page === 'similar' && (
+              <SimilarPage initialAnchorKey={similarAnchorKey} onSelectMedia={handleSelectMedia} />
+            )}
 
-        {page === 'anime' && <AnimePage onSelectMedia={handleSelectMedia} />}
+            {page === 'anime' && <AnimePage onSelectMedia={handleSelectMedia} />}
 
-        {page === 'watchlist' && (
-          <WatchlistPage
-            onSelectMedia={handleSelectMedia}
-            onOpenPublicList={(slug) => {
-              setPublicListSlug(slug);
-              navigate('public-list');
-            }}
-          />
-        )}
+            {page === 'watchlist' && (
+              <WatchlistPage
+                onSelectMedia={handleSelectMedia}
+                onOpenPublicList={(slug) => {
+                  setPublicListSlug(slug);
+                  navigate('public-list');
+                }}
+              />
+            )}
 
-        {page === 'profile' && <ProfilePage onSelectMedia={handleSelectMedia} />}
+            {page === 'profile' && <ProfilePage onSelectMedia={handleSelectMedia} />}
 
-        {page === 'detail' && selectedMediaKey && (
-          <DetailPage
-            mediaKey={selectedMediaKey}
-            onBack={() => navigate(previousPage)}
-            onSelectMedia={handleSelectMedia}
-            onFindSimilar={handleFindSimilar}
-          />
-        )}
+            {page === 'detail' && selectedMediaKey && (
+              <DetailPage
+                key={selectedMediaKey}
+                mediaKey={selectedMediaKey}
+                onBack={() => navigate(previousPage)}
+                onSelectMedia={handleSelectMedia}
+                onFindSimilar={handleFindSimilar}
+              />
+            )}
 
-        {page === 'public-list' && publicListSlug && (
-          <PublicListPage
-            shareSlug={publicListSlug}
-            onBack={() => navigate('home')}
-            onSelectMedia={handleSelectMedia}
-          />
-        )}
+            {page === 'public-list' && publicListSlug && (
+              <PublicListPage
+                shareSlug={publicListSlug}
+                onBack={() => navigate('home')}
+                onSelectMedia={handleSelectMedia}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      <footer className="border-t border-white/[0.08] bg-[#0B0C0F] pb-20 md:pb-8">
-        <div className="mx-auto flex max-w-[1400px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-4 py-8 sm:px-6 lg:px-8 text-xs text-zinc-500">
+      <footer className="border-t border-white/[0.08] bg-[#090A0D] pb-20 md:pb-8">
+        <div className="mx-auto flex max-w-[1440px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-4 py-8 sm:px-6 lg:px-10 text-xs text-zinc-500">
           <div>
             <p className="font-display text-sm font-semibold text-zinc-200">
               Ever<span className="text-orange-500">Ctrl</span> — Discover something worth watching.
@@ -160,23 +183,32 @@ function EverCtrlShell() {
         </div>
       </footer>
 
-      {toastMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 right-4 z-50 rounded-xl border border-orange-500/40 bg-[#14161C] px-4 py-3 text-xs font-medium text-white shadow-2xl"
-        >
-          {toastMessage}
-        </div>
-      )}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            key="everctrl-toast"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.16 }}
+            className="fixed bottom-20 md:bottom-6 right-4 z-50 rounded-lg border border-orange-500/40 bg-[#111318] px-4 py-3 text-xs font-medium text-white shadow-2xl"
+          >
+            {toastMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
 export default function App() {
   return (
-    <AppProvider>
-      <EverCtrlShell />
-    </AppProvider>
+    <MotionConfig reducedMotion="user">
+      <AppProvider>
+        <EverCtrlShell />
+      </AppProvider>
+    </MotionConfig>
   );
 }

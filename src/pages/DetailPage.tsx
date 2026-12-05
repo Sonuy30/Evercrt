@@ -113,7 +113,7 @@ export function DetailPage({
   if (loading) {
     return (
       <div className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-        <div className="h-[340px] w-full animate-pulse rounded-2xl bg-[#14161C]" />
+        <div className="h-[340px] w-full animate-pulse rounded-lg bg-[#111318]" />
         <div className="h-8 w-1/3 animate-pulse rounded bg-white/10" />
         <div className="h-24 w-2/3 animate-pulse rounded bg-white/5" />
       </div>
@@ -128,7 +128,7 @@ export function DetailPage({
         <button
           type="button"
           onClick={onBack}
-          className="mt-6 rounded-lg bg-orange-500 px-4 py-2 text-xs font-semibold text-zinc-950"
+          className="mt-6 rounded-md bg-orange-500 px-4 py-2 text-xs font-semibold text-zinc-950"
         >
           Go Back
         </button>
@@ -197,34 +197,37 @@ export function DetailPage({
     ...(similar?.similarMovies || []),
     ...(similar?.similarSeries || []),
     ...(similar?.relatedAnime || []),
-  ].filter((v, idx, arr) => arr.findIndex((x) => x.item.key === v.item.key) === idx).slice(0, 8);
+  ]
+    .filter((v, idx, arr) => arr.findIndex((x) => x.item.key === v.item.key) === idx)
+    .slice(0, 8);
 
   return (
     <div className="pb-20">
-      {/* Backdrop Hero */}
+      {/* Immersive Backdrop Hero */}
       <section className="relative overflow-hidden border-b border-white/[0.08]">
         <div className="absolute inset-0">
           <PosterImage
             src={item.backdropUrl || item.posterUrl}
             alt={`${item.title} backdrop`}
             titleFallback={item.title}
-            className="h-full w-full object-cover opacity-40"
+            className="h-full w-full object-cover opacity-45"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C0F] via-[#0B0C0F]/80 to-[#0B0C0F]/50" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#090A0D] via-[#090A0D]/80 to-[#090A0D]/35" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#090A0D] via-[#090A0D]/40 to-[#090A0D]/55" />
         </div>
 
         <div className="relative mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={onBack}
-            className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white"
+            className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition-colors"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back
           </button>
 
           <div className="grid grid-cols-1 gap-8 md:grid-cols-[240px_1fr] items-start">
-            <div className="aspect-[3/4] w-48 sm:w-60 overflow-hidden rounded-2xl border border-white/12 bg-[#14161C] shadow-2xl">
+            <div className="aspect-[2/3] w-48 sm:w-60 overflow-hidden rounded-xl border border-white/20 bg-[#14171E] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.85)]">
               <PosterImage
                 src={item.posterUrl}
                 alt={`${item.title} poster`}
@@ -233,17 +236,17 @@ export function DetailPage({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-orange-400">
                 {item.industry} · {item.subCategory}
               </p>
 
-              <h1 className="mt-1.5 font-display text-3xl sm:text-4xl font-bold text-white [text-wrap:balance]">
+              <h1 className="mt-1.5 font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-[-0.02em] text-white [text-wrap:balance]">
                 {item.title}
               </h1>
 
               {item.originalTitle && item.originalTitle !== item.title && (
-                <p className="mt-1 text-sm text-zinc-400">
+                <p className="mt-1.5 text-sm text-zinc-400">
                   Original title: {item.originalTitle}
                 </p>
               )}
@@ -286,11 +289,12 @@ export function DetailPage({
                 {item.rating !== null && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-white">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-white">
                       <Star className="h-4 w-4 fill-orange-400 text-orange-400" aria-hidden="true" />
                       {item.rating.toFixed(1)}
                       <span className="font-normal text-zinc-400">
-                        ({item.ratingSource}{item.ratingCount > 0 ? `, ${item.ratingCount.toLocaleString()} votes` : ''})
+                        ({item.ratingSource}
+                        {item.ratingCount > 0 ? `, ${item.ratingCount.toLocaleString()} votes` : ''})
                       </span>
                     </span>
                   </>
@@ -298,7 +302,7 @@ export function DetailPage({
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
-                <span>Genres: {item.genres.join(', ') || 'General'}</span>
+                <span>{item.genres.join(' · ') || 'General'}</span>
                 <span aria-hidden="true">·</span>
                 <span>Language: {item.originalLanguage.toUpperCase()}</span>
                 {item.countries.length > 0 && (
@@ -307,15 +311,9 @@ export function DetailPage({
                     <span>Country: {item.countries.join(', ')}</span>
                   </>
                 )}
-                {item.popularity > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">Popularity: {Math.round(item.popularity)}</span>
-                  </>
-                )}
               </div>
 
-              <p className="mt-5 text-sm sm:text-base leading-relaxed text-zinc-200 max-w-3xl">
+              <p className="mt-5 text-sm sm:text-base leading-relaxed text-zinc-200 max-w-[68ch]">
                 {item.overview}
               </p>
 
@@ -324,7 +322,7 @@ export function DetailPage({
                 <button
                   type="button"
                   onClick={() => (inWatchlist ? removeFromWatchlist(item.key) : addToWatchlist(item))}
-                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-xs font-semibold transition-colors ${
                     inWatchlist
                       ? 'bg-orange-500 text-zinc-950'
                       : 'bg-white text-zinc-950 hover:bg-zinc-200'
@@ -337,10 +335,10 @@ export function DetailPage({
                 <button
                   type="button"
                   onClick={() => markAsWatched(item)}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-2.5 text-xs font-medium transition-colors ${
                     isWatched
                       ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                      : 'border-white/12 bg-[#14161C] text-zinc-200 hover:border-white/30'
+                      : 'border-white/12 bg-[#111318] text-zinc-200 hover:border-white/30'
                   }`}
                 >
                   <Eye className="h-4 w-4" aria-hidden="true" />
@@ -350,10 +348,10 @@ export function DetailPage({
                 <button
                   type="button"
                   onClick={() => toggleFavourite(item)}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex items-center gap-2 rounded-md border px-3.5 py-2.5 text-xs font-medium transition-colors ${
                     isFavourited
                       ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                      : 'border-white/12 bg-[#14161C] text-zinc-200 hover:border-white/30'
+                      : 'border-white/12 bg-[#111318] text-zinc-200 hover:border-white/30'
                   }`}
                 >
                   <Heart className={`h-4 w-4 ${isFavourited ? 'fill-current' : ''}`} aria-hidden="true" />
@@ -363,7 +361,7 @@ export function DetailPage({
                 <button
                   type="button"
                   onClick={() => setListModalOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#14161C] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-white/30"
+                  className="inline-flex items-center gap-2 rounded-md border border-white/12 bg-[#111318] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-white/30"
                 >
                   <ListPlus className="h-4 w-4" aria-hidden="true" />
                   Add to List
@@ -372,7 +370,7 @@ export function DetailPage({
                 <button
                   type="button"
                   onClick={() => onFindSimilar(item.key)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#14161C] px-3.5 py-2.5 text-xs font-medium text-orange-300 hover:border-orange-500/50"
+                  className="inline-flex items-center gap-2 rounded-md border border-white/12 bg-[#111318] px-3.5 py-2.5 text-xs font-medium text-orange-300 hover:border-orange-500/50"
                 >
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                   Similar Titles
@@ -382,7 +380,7 @@ export function DetailPage({
                   type="button"
                   onClick={handleShare}
                   aria-label="Share title"
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#14161C] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-white/30"
+                  className="inline-flex items-center gap-2 rounded-md border border-white/12 bg-[#111318] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-white/30"
                 >
                   <Share2 className="h-4 w-4" aria-hidden="true" />
                   Share
@@ -390,18 +388,18 @@ export function DetailPage({
               </div>
 
               {/* Personal 1-10 Rating Selector */}
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-zinc-400 mr-1">Your rating:</span>
+              <div className="mt-5 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-zinc-400 mr-2">Your rating:</span>
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
                   <button
                     key={num}
                     type="button"
                     onClick={() => rateMedia(item, num)}
                     aria-label={`Rate ${num} out of 10`}
-                    className={`h-7 w-7 rounded text-xs font-mono tabular-nums transition-colors ${
+                    className={`h-8 w-8 rounded text-xs font-mono tabular-nums transition-colors ${
                       userRating === num
                         ? 'bg-orange-500 text-zinc-950 font-semibold'
-                        : 'bg-[#14161C] border border-white/10 text-zinc-300 hover:border-orange-500/50'
+                        : 'bg-[#111318] border border-white/10 text-zinc-300 hover:border-orange-500/50'
                     }`}
                   >
                     {num}
@@ -415,10 +413,10 @@ export function DetailPage({
 
       <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6 lg:px-8 space-y-12">
         {/* Where to Watch + Official Trailer */}
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 items-start">
           {/* Where to Watch */}
-          <section className="rounded-2xl border border-white/10 bg-[#12141A] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <section className="rounded-lg border border-white/[0.08] bg-[#111318] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div>
                 <h2 className="font-display text-lg font-semibold text-white">Where to Watch</h2>
                 <p className="text-xs text-zinc-400">
@@ -433,7 +431,7 @@ export function DetailPage({
                   id="detail-region-select"
                   value={region}
                   onChange={(e) => setRegion(e.target.value)}
-                  className="h-9 rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-xs text-white"
+                  className="h-9 rounded-md border border-white/10 bg-[#090A0D] px-3 text-xs text-white"
                 >
                   {REGIONS.map((r) => (
                     <option key={r.code} value={r.code}>
@@ -446,11 +444,11 @@ export function DetailPage({
 
             {regionWatch && regionWatch.providers.length > 0 ? (
               <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="divide-y divide-white/[0.06] border-t border-b border-white/[0.06]">
                   {regionWatch.providers.map((p) => (
                     <div
                       key={`${p.id}-${p.availabilityType}`}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#181B22] p-3"
+                      className="flex items-center justify-between gap-3 py-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {p.logoUrl && (
@@ -458,7 +456,7 @@ export function DetailPage({
                             src={p.logoUrl}
                             alt=""
                             referrerPolicy="no-referrer"
-                            className="h-9 w-9 rounded-lg object-cover shrink-0"
+                            className="h-8 w-8 rounded object-cover shrink-0"
                           />
                         )}
                         <div className="min-w-0">
@@ -488,21 +486,21 @@ export function DetailPage({
                 )}
               </div>
             ) : (
-              <div className="rounded-xl border border-white/[0.06] bg-[#0B0C0F] p-5 text-sm text-zinc-400">
-                Streaming availability is currently unavailable.
+              <div className="rounded-md border border-white/[0.06] bg-[#090A0D] p-5 text-sm text-zinc-400">
+                Streaming availability is currently unavailable for {region}.
               </div>
             )}
           </section>
 
           {/* Official Trailer */}
-          <section className="rounded-2xl border border-white/10 bg-[#12141A] p-6">
+          <section className="rounded-lg border border-white/[0.08] bg-[#111318] p-6">
             <h2 className="font-display text-lg font-semibold text-white mb-1">Official Trailer</h2>
             <p className="text-xs text-zinc-400 mb-4">
               Embedded directly from official studio or distributor metadata
             </p>
 
             {primaryTrailer ? (
-              <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black">
+              <div className="aspect-video w-full overflow-hidden rounded-md border border-white/10 bg-black">
                 <iframe
                   src={primaryTrailer.embedUrl}
                   title={primaryTrailer.name}
@@ -512,62 +510,85 @@ export function DetailPage({
                 />
               </div>
             ) : (
-              <div className="flex aspect-video w-full items-center justify-center rounded-xl border border-white/[0.06] bg-[#0B0C0F] p-6 text-center text-sm text-zinc-400">
+              <div className="flex aspect-video w-full items-center justify-center rounded-md border border-white/[0.06] bg-[#090A0D] p-6 text-center text-sm text-zinc-400">
                 No official embeddable trailer is currently available for this title.
               </div>
             )}
           </section>
         </div>
 
-        {/* Credits, Production & Cast */}
+        {/* Credits & Cast */}
         <section className="border-t border-white/[0.08] pt-8">
           <h2 className="font-display text-xl font-semibold text-white mb-5">
             Creative Team & Cast
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8 text-sm">
+          <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 border-b border-white/[0.07] pb-6 mb-6 text-sm">
             {item.director && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#12141A] p-4">
-                <p className="text-xs text-zinc-400">Director</p>
-                <p className="mt-1 font-medium text-white">{item.director}</p>
+              <div>
+                <dt className="text-xs text-zinc-500">Director</dt>
+                <dd className="mt-1 font-medium text-white">{item.director}</dd>
               </div>
             )}
             {item.creators.length > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#12141A] p-4">
-                <p className="text-xs text-zinc-400">Creators</p>
-                <p className="mt-1 font-medium text-white">{item.creators.join(', ')}</p>
+              <div>
+                <dt className="text-xs text-zinc-500">Creators</dt>
+                <dd className="mt-1 font-medium text-white">{item.creators.join(', ')}</dd>
               </div>
             )}
             {item.writers.length > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#12141A] p-4">
-                <p className="text-xs text-zinc-400">Writers</p>
-                <p className="mt-1 font-medium text-white">{item.writers.join(', ')}</p>
+              <div>
+                <dt className="text-xs text-zinc-500">Writers</dt>
+                <dd className="mt-1 font-medium text-white">{item.writers.join(', ')}</dd>
               </div>
             )}
             {item.productionCompanies.length > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#12141A] p-4">
-                <p className="text-xs text-zinc-400">Studios & Production</p>
-                <p className="mt-1 font-medium text-white">
+              <div>
+                <dt className="text-xs text-zinc-500">Studios & Production</dt>
+                <dd className="mt-1 font-medium text-white">
                   {item.productionCompanies.slice(0, 3).join(', ')}
-                </p>
+                </dd>
               </div>
             )}
-          </div>
+          </dl>
 
           {item.cast.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-4">
               {item.cast.map((member) => (
                 <div
                   key={member.id}
-                  className="rounded-xl border border-white/[0.08] bg-[#12141A] p-3"
+                  className="flex items-center gap-3 rounded-lg border border-white/[0.07] bg-[#111318] p-2.5"
                 >
-                  <p className="text-sm font-medium text-white line-clamp-1">{member.name}</p>
-                  <p className="mt-0.5 text-xs text-zinc-400 line-clamp-1">{member.character}</p>
-                  {member.voiceActor && (
-                    <p className="mt-1 text-[11px] text-orange-300/90 line-clamp-1">
-                      VA: {member.voiceActor.name}
+                  <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-white/10 bg-[#171A21] flex items-center justify-center">
+                    {member.imageUrl ? (
+                      <img
+                        src={member.imageUrl}
+                        alt={member.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display text-xs font-semibold text-zinc-400">
+                        {member.name
+                          .split(' ')
+                          .slice(0, 2)
+                          .map((p) => p[0])
+                          .join('')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white line-clamp-1">{member.name}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400 line-clamp-1">
+                      {member.character}
                     </p>
-                  )}
+                    {member.voiceActor && (
+                      <p className="mt-0.5 text-[11px] text-orange-300/90 line-clamp-1">
+                        VA: {member.voiceActor.name}
+                      </p>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -588,7 +609,7 @@ export function DetailPage({
                   onClick={() => onSelectMedia(rel.key)}
                   className="group text-left"
                 >
-                  <div className="aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-[#14161C] group-hover:border-orange-500/40">
+                  <div className="aspect-[2/3] overflow-hidden rounded-lg border border-white/10 bg-[#14171E] group-hover:border-orange-500/40 transition-colors">
                     <PosterImage
                       src={rel.posterUrl}
                       alt={rel.title}
@@ -634,22 +655,19 @@ export function DetailPage({
 
         {/* Community Reviews */}
         <section className="border-t border-white/[0.08] pt-8">
-          <h2 className="font-display text-xl font-semibold text-white mb-4">
+          <h2 className="font-display text-xl font-semibold text-white mb-5">
             Community Reviews
           </h2>
 
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px]">
-            <div className="space-y-4">
+            <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
               {reviews.length === 0 ? (
-                <div className="rounded-xl border border-white/[0.08] bg-[#12141A] p-6 text-sm text-zinc-400">
+                <div className="py-8 text-sm text-zinc-400">
                   No community reviews yet for {item.title}. Be the first to share your perspective.
                 </div>
               ) : (
                 reviews.map((rev) => (
-                  <article
-                    key={rev.id}
-                    className="rounded-xl border border-white/[0.08] bg-[#12141A] p-5"
-                  >
+                  <article key={rev.id} className="py-5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-base font-semibold text-white">
                         {rev.headline}
@@ -663,7 +681,9 @@ export function DetailPage({
                     <p className="mt-1 text-xs text-zinc-400">
                       By {rev.authorName} · {new Date(rev.createdAt).toLocaleDateString()}
                     </p>
-                    <p className="mt-3 text-sm leading-relaxed text-zinc-300">{rev.body}</p>
+                    <p className="mt-3 text-sm leading-relaxed text-zinc-300 max-w-[68ch]">
+                      {rev.body}
+                    </p>
                   </article>
                 ))
               )}
@@ -671,7 +691,7 @@ export function DetailPage({
 
             <form
               onSubmit={handleSubmitReview}
-              className="rounded-2xl border border-white/10 bg-[#12141A] p-5 h-fit space-y-3"
+              className="rounded-lg border border-white/10 bg-[#111318] p-5 h-fit space-y-3"
             >
               <h3 className="font-display text-base font-semibold text-white">Write a Review</h3>
               <div>
@@ -685,7 +705,7 @@ export function DetailPage({
                   value={reviewHeadline}
                   onChange={(e) => setReviewHeadline(e.target.value)}
                   placeholder="Sum up your thoughts"
-                  className="h-9 w-full rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-sm text-white"
+                  className="h-9 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
                 />
               </div>
               <div>
@@ -696,7 +716,7 @@ export function DetailPage({
                   id="review-score"
                   value={reviewScore}
                   onChange={(e) => setReviewScore(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-white/10 bg-[#0B0C0F] px-3 text-sm text-white"
+                  className="h-9 w-full rounded-md border border-white/10 bg-[#090A0D] px-3 text-sm text-white"
                 >
                   {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
                     <option key={n} value={n}>
@@ -716,13 +736,13 @@ export function DetailPage({
                   value={reviewBody}
                   onChange={(e) => setReviewBody(e.target.value)}
                   placeholder={user ? 'Share what worked for you...' : 'Sign in to post a review...'}
-                  className="w-full rounded-lg border border-white/10 bg-[#0B0C0F] p-3 text-sm text-white"
+                  className="w-full rounded-md border border-white/10 bg-[#090A0D] p-3 text-sm text-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={submittingReview}
-                className="w-full rounded-lg bg-orange-500 px-4 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-orange-400 disabled:opacity-50"
+                className="w-full rounded-md bg-orange-500 px-4 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-orange-400 disabled:opacity-50"
               >
                 {submittingReview ? 'Publishing...' : user ? 'Publish Review' : 'Sign In to Publish'}
               </button>

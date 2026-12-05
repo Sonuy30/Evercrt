@@ -3,6 +3,7 @@ import { Search, Sparkles } from 'lucide-react';
 import { MediaItem, RecommendedMediaItem, SimilarityGroupResult } from '../types/media';
 import { MediaCard } from '../components/cards/MediaCard';
 import { PosterImage } from '../components/media/PosterImage';
+import { PosterGridSkeleton } from '../components/ui/Skeleton';
 
 interface SimilarPageProps {
   initialAnchorKey?: string | null;
@@ -23,7 +24,9 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
   const [candidates, setCandidates] = useState<MediaItem[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const [anchorKey, setAnchorKey] = useState<string | null>(initialAnchorKey || 'catalog:movie:parasite-2019');
+  const [anchorKey, setAnchorKey] = useState<string | null>(
+    initialAnchorKey || 'catalog:movie:parasite-2019'
+  );
   const [result, setResult] = useState<SimilarityGroupResult | null>(null);
   const [loadingSimilar, setLoadingSimilar] = useState(false);
 
@@ -76,7 +79,7 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
     if (!items || items.length === 0) return null;
     return (
       <section className="pt-8 border-t border-white/[0.08]">
-        <h2 className="font-display text-xl font-semibold text-white mb-4">{title}</h2>
+        <h2 className="font-display text-xl font-semibold text-white mb-5">{title}</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
           {items.map((rec) => (
             <MediaCard
@@ -94,7 +97,8 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-8 pb-20 sm:px-6 lg:px-8">
       <div className="max-w-3xl">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+        <p className="text-xs font-medium text-orange-400">Similarity Explorer</p>
+        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
           Find Similar Movies, Series & Anime
         </h1>
         <p className="mt-1.5 text-sm text-zinc-400">
@@ -116,11 +120,11 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Type a movie, show, anime, or K-drama name..."
-            className="h-11 w-full rounded-xl border border-white/12 bg-[#14161C] pl-10 pr-4 text-sm text-white placeholder:text-zinc-500 focus:border-orange-500/60 focus:outline-none"
+            className="h-11 w-full rounded-md border border-white/12 bg-[#111318] pl-10 pr-4 text-sm text-white placeholder:text-zinc-500 focus:border-orange-500/60 focus:outline-none"
           />
 
           {(searching || candidates.length > 0) && searchQuery.trim() !== '' && (
-            <div className="mt-2 rounded-xl border border-white/12 bg-[#14161C] p-2 shadow-xl max-h-80 overflow-y-auto">
+            <div className="mt-2 rounded-lg border border-white/12 bg-[#111318] p-2 shadow-xl max-h-80 overflow-y-auto">
               {searching ? (
                 <p className="p-3 text-xs text-zinc-400">Finding matching titles...</p>
               ) : (
@@ -133,9 +137,9 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
                       setSearchQuery('');
                       setCandidates([]);
                     }}
-                    className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-white/[0.06]"
+                    className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-white/[0.04]"
                   >
-                    <div className="h-12 w-8 shrink-0 overflow-hidden rounded bg-[#1B1E26]">
+                    <div className="h-12 w-8 shrink-0 overflow-hidden rounded bg-[#171A21]">
                       <PosterImage
                         src={cand.posterUrl}
                         alt=""
@@ -164,10 +168,10 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
               key={q.key}
               type="button"
               onClick={() => setAnchorKey(q.key)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                 anchorKey === q.key
                   ? 'border-orange-500 bg-orange-500/15 text-white'
-                  : 'border-white/10 bg-[#14161C] text-zinc-300 hover:border-white/25'
+                  : 'border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25'
               }`}
             >
               {q.label}
@@ -178,48 +182,58 @@ export function SimilarPage({ initialAnchorKey, onSelectMedia }: SimilarPageProp
 
       {/* Anchor Summary + Similarity Breakdown */}
       {loadingSimilar ? (
-        <div className="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-5">
-          {[1, 2, 3, 4].map((n) => (
-            <div key={n} className="aspect-[3/4] animate-pulse rounded-xl bg-[#14161C]" />
-          ))}
+        <div className="mt-10">
+          <PosterGridSkeleton count={8} />
         </div>
       ) : result ? (
         <div className="mt-10 space-y-8">
-          <div className="flex flex-col sm:flex-row gap-5 rounded-2xl border border-white/10 bg-[#12141A] p-5">
-            <div className="h-36 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10">
+          <div className="relative overflow-hidden rounded-xl border border-white/12 bg-[#111318]">
+            <div className="absolute inset-0">
               <PosterImage
-                src={result.anchor.posterUrl}
-                alt={result.anchor.title}
+                src={result.anchor.backdropUrl || result.anchor.posterUrl}
+                alt=""
                 titleFallback={result.anchor.title}
-                className="h-full w-full object-cover"
+                className="h-full w-full object-cover opacity-20"
               />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#090A0D] via-[#090A0D]/90 to-[#090A0D]/75" />
             </div>
-            <div className="flex flex-col justify-between">
-              <div>
-                <p className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-400">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Showing titles similar to
-                </p>
-                <h2 className="mt-1 font-display text-2xl font-bold text-white">
-                  {result.anchor.title}
-                </h2>
-                <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-                  {result.anchor.releaseYear || 'TBA'} · {result.anchor.industry} ·{' '}
-                  {result.anchor.genres.join(', ')}
-                  {result.anchor.director ? ` · Directed by ${result.anchor.director}` : ''}
-                </p>
-                <p className="mt-2.5 text-sm text-zinc-300 line-clamp-2 max-w-2xl">
-                  {result.anchor.overview}
-                </p>
+
+            <div className="relative flex flex-col sm:flex-row gap-6 p-6">
+              <div className="h-40 w-28 shrink-0 overflow-hidden rounded-lg border border-white/20 bg-[#14171E] shadow-xl">
+                <PosterImage
+                  src={result.anchor.posterUrl}
+                  alt={result.anchor.title}
+                  titleFallback={result.anchor.title}
+                  className="h-full w-full object-cover"
+                />
               </div>
-              <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => onSelectMedia(result.anchor.key)}
-                  className="text-xs font-semibold text-orange-400 hover:text-orange-300"
-                >
-                  Open full details for {result.anchor.title}
-                </button>
+              <div className="flex flex-col justify-between">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-400">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Showing titles similar to
+                  </p>
+                  <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-white">
+                    {result.anchor.title}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400 tabular-nums">
+                    {result.anchor.releaseYear || 'TBA'} · {result.anchor.industry} ·{' '}
+                    {result.anchor.genres.join(', ')}
+                    {result.anchor.director ? ` · Directed by ${result.anchor.director}` : ''}
+                  </p>
+                  <p className="mt-2.5 text-sm text-zinc-300 line-clamp-2 max-w-2xl">
+                    {result.anchor.overview}
+                  </p>
+                </div>
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMedia(result.anchor.key)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-400 hover:text-orange-300"
+                  >
+                    Open full details for {result.anchor.title}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
