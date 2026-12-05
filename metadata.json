@@ -1,0 +1,6 @@
+{
+  "name": "EverCtrl",
+  "description": "Discover something worth watching. An all-in-one global entertainment discovery and personalized recommendation platform for movies, series, anime, and regional cinema.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
